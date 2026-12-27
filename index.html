@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loot de Chernarus · mapa de tiers</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="map"></div>
+
+<header id="topbar">
+  <div class="brand">Loot <b>Chernarus</b><span id="ver" class="chip"></span></div>
+  <div class="search">
+    <input id="q" type="search" placeholder="Buscar objeto: M4A1, Morphine, RemoteDetonator…" autocomplete="off" spellcheck="false">
+    <ul id="sugg" class="sugg hidden"></ul>
+  </div>
+</header>
+
+<div id="layers">
+  <div class="grp">
+    <label class="chk"><input type="checkbox" id="ltiers" checked> Tiers</label>
+    <label class="chk"><input type="checkbox" id="lbuild" checked> Edificios</label>
+  </div>
+  <div class="grp" id="tierFilter"></div>
+  <div class="grp">
+    <label for="usageFilter">Uso</label>
+    <select id="usageFilter"></select>
+  </div>
+</div>
+
+<div id="legend"></div>
+
+<aside id="panel" class="hidden">
+  <button id="closepanel" aria-label="Cerrar">×</button>
+  <div id="panel-body"></div>
+</aside>
+
+<div id="msg" class="hidden"></div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

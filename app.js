@@ -1,0 +1,406 @@
+/* Mapa de loot de Chernarus — app estática (Leaflet + datos CE).
+   Datos: dayzOffline.chernarusplus (CE 1.30, commit c20a6ac5) · tiles: iZurvive 1.30.6 */
+'use strict';
+
+const C = 0.9644165039, WORLD = 15360;
+const TIERS = [
+  { bit: 1, n: 'Tier1', c: '#e4513c' },
+  { bit: 2, n: 'Tier2', c: '#f2a13c' },
+  { bit: 4, n: 'Tier3', c: '#f5e04c' },
+  { bit: 8, n: 'Tier4', c: '#57cc63' },
+  { bit: 16, n: 'Unique', c: '#9b6ee0' },
+];
+const ALIASES = { m4: 'M4A1', m4a1: 'M4A1', ak: 'AKM', ak74: 'AKS74U', aks74u: 'AKS74U', svd: 'SVD', vss: 'VSS', morphine: 'Morphine', blood: 'BloodBagEmpty' };
+
+const S = {
+  meta: null, items: [], groups: [], P: [], grid: null,
+  tierAllowed: 31, usage: -1, buildings: true,
+  search: null, matches: null, selected: -1,
+};
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+
+function names(mask, table) {
+  const out = [];
+  for (let i = 0; i < table.length; i++) if (mask & (1 << i)) out.push(table[i]);
+  return out;
+}
+function tierMaskNames(mask) {
+  return TIERS.filter((t) => mask & t.bit).map((t) => t.n);
+}
+function tierColor(mask) {
+  for (const t of [TIERS[4], TIERS[3], TIERS[2], TIERS[1], TIERS[0]]) if (mask & t.bit) return t.c;
+  return '#7d8a99';
+}
+function pretty(name) {
+  return String(name).replace(/^Land_/, '').replace(/_/g, ' ').trim();
+}
+
+// ---------- mapa ----------
+// CRS.Simple de Leaflet: scale(zoom) = 2^zoom → mundo de 256 unidades = 1 tile en zoom 0.
+const UNIT = 256;
+const CRS = L.Util.extend({}, L.CRS.Simple, { transformation: new L.Transformation(1, 0, 1, 0) });
+const map = L.map('map', {
+  crs: CRS, minZoom: 1, maxZoom: 6, zoomSnap: 1, zoomDelta: 1,
+  maxBounds: [[-10, -10], [UNIT + 10, UNIT + 10]], attributionControl: true,
+});
+const toLL = (x, z) => L.latLng(UNIT * (1 - C * z / WORLD), UNIT * C * x / WORLD);
+const renderer = L.canvas({ padding: 0.4 });
+const markerLayer = L.layerGroup().addTo(map);
+let overlay = null, tileLayer = null;
+map.setView(toLL(7680, 7680), 2);
+
+function initMapLayers() {
+  tileLayer = L.tileLayer('tiles/{z}/{x}/{y}.webp', {
+    tileSize: 256, minZoom: 1, maxZoom: 6, noWrap: true,
+    bounds: [[0, 0], [UNIT, UNIT]],
+    attribution: 'Tiles © iZurvive / Bohemia Interactive · Datos CE 1.30 (c20a6ac5)',
+  }).addTo(map);
+  overlay = L.imageOverlay('data/tiers.png', [[UNIT * (1 - C), 0], [UNIT, UNIT * C]], {
+    opacity: 0.75, interactive: false, zIndex: 400,
+  }).addTo(map);
+}
+
+// ---------- datos ----------
+async function load() {
+  const [meta, items, groups, P] = await Promise.all([
+    fetch('data/meta.json').then((r) => r.json()),
+    fetch('data/items.json').then((r) => r.json()),
+    fetch('data/groups.json').then((r) => r.json()),
+    fetch('data/placements.json').then((r) => r.json()),
+  ]);
+  const bin = await fetch('data/tiers.bin').then((r) => r.arrayBuffer());
+  S.meta = meta; S.items = items; S.groups = groups; S.P = P; S.grid = new Uint8Array(bin);
+  for (const g of S.groups) {
+    for (const c of g.c) {
+      c.tm = 0;
+      for (const t of c.t) c.tm |= 1 << t;
+    }
+  }
+  buildUi();
+  initMapLayers();
+  rebuildMarkers();
+  $('ver').textContent = `CE ${meta.game} · ${meta.ce_date}`;
+}
+
+// ---------- UI estática ----------
+function buildUi() {
+  const tf = $('tierFilter');
+  for (const t of TIERS) {
+    const lab = document.createElement('label');
+    lab.className = 'tchip';
+    lab.innerHTML = `<input type="checkbox" checked data-bit="${t.bit}"><span class="tdot" style="background:${t.c}"></span>${t.n}`;
+    lab.querySelector('input').addEventListener('change', () => {
+      let mask = 0;
+      for (const inp of tf.querySelectorAll('input')) if (inp.checked) mask |= Number(inp.dataset.bit);
+      S.tierAllowed = mask;
+      rebuildMarkers();
+    });
+    tf.appendChild(lab);
+  }
+  const uf = $('usageFilter');
+  uf.innerHTML = '<option value="-1">Cualquiera</option>' +
+    S.meta.usages.map((u, i) => `<option value="${i}">${esc(u)}</option>`).join('');
+  uf.addEventListener('change', () => { S.usage = Number(uf.value); rebuildMarkers(); });
+  $('ltiers').addEventListener('change', (e) => { overlay.setOpacity(e.target.checked ? 0.75 : 0); });
+  $('lbuild').addEventListener('change', (e) => { S.buildings = e.target.checked; rebuildMarkers(); });
+
+  $('legend').innerHTML = `<b>Niveles de la zona</b>
+    <div class="lg">${TIERS.map((t) => `<span class="row"><span class="tdot" style="background:${t.c}"></span>${t.n}</span>`).join('')}</div>
+    <div class="note">Datos: misión <b>dayzOffline.chernarusplus</b> (CE ${esc(S.meta.game)}, ${esc(S.meta.ce_date)}, <code>${esc(S.meta.ce_commit.slice(0, 8))}</code>) · tiles iZurvive ${esc(S.meta.tiles.split(' ').pop())} · ${S.meta.stats.placements} edificios · ${S.meta.stats.items} objetos</div>`;
+
+  $('closepanel').addEventListener('click', closePanel);
+  $('q').addEventListener('input', onQuery);
+  $('q').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { const li = $('sugg').querySelector('li'); if (li) li.click(); }
+    if (e.key === 'Escape') { $('sugg').classList.add('hidden'); }
+  });
+  map.on('click', (e) => {
+    const lng = e.latlng.lng, lat = e.latlng.lat;
+    showZone((lng * WORLD) / C, ((1 - lat) * WORLD) / C);
+  });
+  map.on('zoomend', rebuildMarkers);
+}
+
+// ---------- marcadores ----------
+function passesFilters(pi) {
+  const p = S.P[pi];
+  if (!(p[3] & S.tierAllowed)) return false;
+  if (S.usage >= 0 && !((S.groups[p[0]].u | p[4]) & (1 << S.usage))) return false;
+  return true;
+}
+function rebuildMarkers() {
+  markerLayer.clearLayers();
+  const z = map.getZoom();
+  let shown = 0;
+  const add = (i, color) => {
+    const p = S.P[i];
+    const m = L.circleMarker(toLL(p[1], p[2]), {
+      renderer, radius: S.search ? 4.2 : 3.1, weight: 0, fillColor: color, fillOpacity: 0.92,
+    });
+    m.on('click', (ev) => { L.DomEvent.stopPropagation(ev); openBuilding(i); });
+    markerLayer.addLayer(m);
+    shown++;
+  };
+  if (S.search) {
+    for (const i of S.matches.keys()) if (passesFilters(i)) add(i, '#58b0ff');
+  } else if (S.buildings && z >= 5) {
+    for (let i = 0; i < S.P.length; i++) {
+      const p = S.P[i];
+      if (p[0] < 0 || !S.groups[p[0]].c.length || !passesFilters(i)) continue;
+      add(i, tierColor(p[3]));
+    }
+  }
+  const filtered = S.tierAllowed !== 31 || S.usage >= 0;
+  const mapActive = S.search || (S.buildings && z >= 5);
+  if (shown === 0 && filtered && mapActive) showFiltersMsg(); else hideMsg();
+}
+
+// ---------- reglas CE ----------
+function containerAdmits(it, c, combo, tierMask) {
+  if (it.c < 0 || !c.c.includes(it.c)) return false;
+  if (it.u && !(it.u & (combo | c.u))) return false;
+  if (it.v && !(it.v & tierMask)) return false;
+  if (it.t && c.tm && !(it.t & c.tm)) return false;
+  return true;
+}
+function admits(it, pi) {
+  const p = S.P[pi];
+  if (p[0] < 0) return null;
+  const g = S.groups[p[0]];
+  const combo = g.u | p[4];
+  let hit = null;
+  for (const c of g.c) {
+    if (containerAdmits(it, c, combo, p[3])) (hit = hit || []).push(c);
+  }
+  return hit;
+}
+function containerItems(pi, c) {
+  const p = S.P[pi], g = S.groups[p[0]], combo = g.u | p[4];
+  const out = [];
+  for (const it of S.items) {
+    if (it.x !== 0 || it.c < 0) continue;
+    if (containerAdmits(it, c, combo, p[3])) out.push(it);
+  }
+  return out;
+}
+
+// ---------- búsqueda ----------
+function onQuery() {
+  const q = $('q').value.trim().toLowerCase();
+  const ul = $('sugg');
+  if (!q) { ul.classList.add('hidden'); ul.innerHTML = ''; return; }
+  const seen = new Set();
+  const hits = [];
+  const alias = ALIASES[q];
+  for (const it of S.items) {
+    if (it.x === 16) continue;               // sin usage: ubicación sin confirmar
+    if (it.nom <= 0 || it.x & 1) continue;   // sin nominal: fuera del índice ordinario
+    const nm = it.n.toLowerCase();
+    let score = 0;
+    if (nm === q || (alias && nm === alias.toLowerCase())) score = 1;
+    else if (nm.startsWith(q)) score = 2;
+    else if (nm.includes(q)) score = 3;
+    if (!score) continue;
+    if (seen.has(nm)) continue;
+    seen.add(nm); hits.push([score, it]);
+  }
+  hits.sort((a, b) => a[0] - b[0] || a[1].n.localeCompare(b[1].n));
+  ul.innerHTML = hits.slice(0, 14).map(([, it]) =>
+    `<li data-n="${esc(it.n)}"><span>${esc(it.n)}</span><small>${esc(S.meta.cats[it.c] || '')}</small></li>`).join('')
+    || '<li><span>Sin resultados</span></li>';
+  ul.classList.remove('hidden');
+  for (const li of ul.querySelectorAll('li[data-n]')) {
+    li.addEventListener('click', () => {
+      const it = S.items.find((x) => x.n === li.dataset.n);
+      ul.classList.add('hidden');
+      $('q').value = it.n;
+      runSearch(it);
+    });
+  }
+}
+
+function runSearch(it) {
+  const matches = new Map();
+  for (let i = 0; i < S.P.length; i++) {
+    const hit = admits(it, i);
+    if (hit) matches.set(i, hit);
+  }
+  S.search = it; S.matches = matches; S.selected = -1;
+  rebuildMarkers();
+  renderSearchPanel();
+  if (matches.size) {
+    const b = L.latLngBounds([]);
+    for (const i of matches.keys()) b.extend(toLL(S.P[i][1], S.P[i][2]));
+    const z = Math.min(5, Math.max(2, map.getBoundsZoom(b, false, L.point(30, 30))));
+    map.flyTo(b.getCenter(), z, { duration: 0.6 });
+  }
+}
+
+function clearSearch() {
+  S.search = null; S.matches = null; S.selected = -1;
+  $('q').value = '';
+  hideMsg();
+  rebuildMarkers();
+  closePanel();
+}
+
+function renderSearchPanel() {
+  const it = S.search, m = S.matches;
+  const us = names(it.u, S.meta.usages), vs = names(it.v, S.meta.values);
+  const cat = it.c >= 0 ? S.meta.cats[it.c] : '—';
+  const groupsHit = new Map();
+  for (const [pi, conts] of m) {
+    const g = S.groups[S.P[pi][0]];
+    const k = g.n;
+    const e = groupsHit.get(k) || { name: g.n, count: 0, first: pi, tiers: 0 };
+    e.count++; e.tiers |= S.P[pi][3];
+    groupsHit.set(k, e);
+  }
+  const list = [...groupsHit.values()].sort((a, b) => b.count - a.count);
+  const html = `
+    <h2>${esc(it.n)}</h2>
+    <div class="sub">${esc(cat)} · nominal ${it.nom} · min ${it.min} · restock ${it.r}s</div>
+    <div class="row">
+      <span class="tag">uso: ${us.length ? esc(us.join(', ')) : 'sin uso (sin confirmar)'}</span>
+      <span class="tag">nivel: ${vs.length ? esc(vs.join(', ')) : 'cualquiera'}</span>
+    </div>
+    <h3>Dónde puede salir</h3>
+    ${m.size === 0
+      ? `<div class="why">Ningún edificio cumple las reglas de este objeto con los datos actuales${us.length ? `: pide el uso «${esc(us.join(' / '))}» y suele aparecer en zonas marcadas con ese uso` : ''}.</div>`
+      : `<div class="why"><b>${m.size}</b> edificios compatibles en <b>${list.length}</b> tipos. Pulsa uno para ir y abrir su ficha. Son ubicaciones candidatas, no existencias.</div>
+         <div>${list.slice(0, 60).map((e) => `<div class="match"><span>${esc(pretty(e.name))}<br><small class="why">${esc(tierMaskNames(e.tiers).join(' · '))}</small></span><span><span class="tag">${e.count}</span> <button class="btn" data-go="${e.first}">ir</button></span></div>`).join('')}</div>`}
+    <div class="row"><button class="btn" id="clearsearch">Quitar búsqueda</button></div>`;
+  openPanel(html);
+  $('clearsearch').addEventListener('click', clearSearch);
+  for (const b of $('panel-body').querySelectorAll('[data-go]')) {
+    b.addEventListener('click', () => {
+      const pi = Number(b.dataset.go);
+      map.flyTo(toLL(S.P[pi][1], S.P[pi][2]), Math.max(map.getZoom(), 5), { duration: 0.5 });
+      openBuilding(pi);
+    });
+  }
+}
+
+// ---------- ficha de edificio ----------
+function openBuilding(pi) {
+  const p = S.P[pi], g = S.groups[p[0]];
+  S.selected = pi;
+  const tnames = tierMaskNames(p[3]);
+  const zuse = names(p[4], S.meta.usages).filter((u) => u !== 'Town' && u !== 'Village');
+  const guse = names(g.u, S.meta.usages);
+  const hitConts = S.search ? (S.matches.get(pi) || []) : null;
+  let contHtml = '';
+  for (const c of g.c) {
+    const items = containerItems(pi, c);
+    const ok = hitConts ? hitConts.includes(c) : null;
+    const cats = c.c.map((i) => S.meta.cats[i]).join(', ');
+    const tgs = c.t.map((i) => S.meta.tags[i]).join(', ');
+    let body = '';
+    if (S.search && ok === false) {
+      body = `<div class="why">No admite <b>${esc(S.search.n)}</b>: ${esc(whyNot(c, p, g))}</div>`;
+    } else {
+      const byCat = new Map();
+      for (const it of items) {
+        const k = S.meta.cats[it.c] || '—';
+        (byCat.get(k) || byCat.set(k, []).get(k)).push(it);
+      }
+      let total = items.length;
+      const parts = [];
+      for (const [k, arr] of byCat) {
+        arr.sort((a, b) => a.n.localeCompare(b.n));
+        parts.push(`<details><summary>${esc(k)} <span class="cnt">${arr.length}</span></summary>
+          <div class="ilist">${arr.slice(0, 120).map((x) => `<span class="ic">${esc(x.n)}</span>`).join('')}${arr.length > 120 ? `<span class="ic">+${arr.length - 120}</span>` : ''}</div></details>`);
+      }
+      body = `<div class="why">${total} objetos elegibles (orientativo)</div>${parts.join('')}`;
+    }
+    contHtml += `<details${ok ? ' open' : ''}><summary>${esc(c.n)} <span class="cnt">· máx ${c.m}${ok ? ' · <span class="ok">admite ' + esc(S.search.n) + '</span>' : ok === false ? ' · <span class="no">no</span>' : ''}</span></summary>
+      <div class="why">categorías: ${esc(cats)}${tgs ? ' · etiquetas: ' + esc(tgs) : ''} · ${c.p} puntos</div>${body}</details>`;
+  }
+  const html = `
+    <h2>${esc(pretty(g.n))}</h2>
+    <div class="sub">x ${fmt(p[1])} · z ${fmt(p[2])} · <button class="btn" id="center">centrar</button></div>
+    <div class="row">
+      ${tnames.map((n) => { const t = TIERS.find((x) => x.n === n); return `<span class="tag tier" style="background:${t.c}">${n}</span>`; }).join('') || '<span class="tag">zona sin nivel</span>'}
+      ${zuse.length ? `<span class="tag">zona: ${esc(zuse.join(', '))}</span>` : ''}
+    </div>
+    <div class="row"><span class="tag">usos del edificio: ${esc(guse.join(', ') || '—')}</span><span class="tag">cupo grupo: ${g.m}</span></div>
+    ${S.search ? `<div class="row"><span class="tag" style="border-color:var(--acc)">buscando: ${esc(S.search.n)}</span></div>` : ''}
+    <h3>Contenedores</h3>${contHtml}`;
+  openPanel(html);
+  $('center').addEventListener('click', () => map.flyTo(toLL(p[1], p[2]), Math.max(map.getZoom(), 5), { duration: 0.4 }));
+}
+
+function whyNot(c, p, g) {
+  const it = S.search, combo = g.u | p[4];
+  const cats = c.c.map((i) => S.meta.cats[i]).join(', ');
+  if (!c.c.includes(it.c)) return `su categoría (${S.meta.cats[it.c] || '?'}) no está en las del contenedor (${cats})`;
+  if (it.u && !(it.u & (combo | c.u))) return `su uso (${names(it.u, S.meta.usages).join(', ')}) no cruza con los usos del sitio (${names(combo, S.meta.usages).join(', ') || 'ninguno'})`;
+  if (it.v && !(it.v & p[3])) return `pide nivel ${names(it.v, S.meta.values).join(', ')} y la zona es ${tierMaskNames(p[3]).join(', ') || '—'}`;
+  if (it.t && c.tm && !(it.t & c.tm)) return 'la etiqueta de posición no coincide';
+  return 'no cumple las reglas';
+}
+function fmt(v) { return Math.round(v * 100) / 100; }
+
+// ---------- zona ----------
+function showZone(x, z) {
+  if (!S.grid) return;
+  const col = Math.min(1023, Math.floor(x * 1024 / WORLD));
+  const row = Math.min(1023, Math.floor(z * 1024 / WORLD));
+  if (col < 0 || row < 0 || col > 1023 || row > 1023) return;
+  const mask = S.grid[row * 1024 + col];
+  const tn = tierMaskNames(mask);
+  const html = `
+    <h2>Zona</h2>
+    <div class="sub">x ${fmt(x)} · z ${fmt(z)}</div>
+    <div class="row">${tn.length ? tn.map((n) => { const t = TIERS.find((q) => q.n === n); return `<span class="tag tier" style="background:${t.c}">${n}</span>`; }).join('') : '<span class="tag">sin nivel</span>'}</div>
+    <div class="why">Nivel de la celda del mapa de tiers (areaflags.map, 4096×4096). Los edificios cercanos aparecen al acercar el mapa; haz clic en uno para ver su loot.</div>`;
+  openPanel(html);
+}
+
+// ---------- panel ----------
+function openPanel(html) {
+  $('panel-body').innerHTML = html;
+  $('panel').classList.remove('hidden');
+  document.body.classList.add('panel-open');
+}
+function closePanel() {
+  $('panel').classList.add('hidden');
+  document.body.classList.remove('panel-open');
+}
+function hideMsg() { $('msg').classList.add('hidden'); }
+function showFiltersMsg() {
+  $('msg').innerHTML = 'Los filtros dejan el mapa vacío. <button class="btn" id="clearf">Quitar filtros</button>';
+  $('msg').classList.remove('hidden');
+  $('clearf').addEventListener('click', () => {
+    S.tierAllowed = 31; S.usage = -1;
+    for (const inp of $('tierFilter').querySelectorAll('input')) inp.checked = true;
+    $('usageFilter').value = '-1';
+    hideMsg(); rebuildMarkers();
+    if (S.search) renderSearchPanel();
+  });
+}
+
+// ---------- test hooks ----------
+window.LOOT = {
+  map,
+  state: S,
+  admits: (name, x, z) => {
+    const it = S.items.find((i) => i.n === name);
+    let best = -1, d = 1e9;
+    for (let i = 0; i < S.P.length; i++) {
+      const dx = S.P[i][1] - x, dz = S.P[i][2] - z, dd = dx * dx + dz * dz;
+      if (dd < d) { d = dd; best = i; }
+    }
+    const p = S.P[best], g = S.groups[p[0]];
+    return { pi: best, gx: p[1], gz: p[2], dist: Math.sqrt(d), tier: p[3], zone: p[4], group: g.n,
+             ok: admits(it, best) ? admits(it, best).map((c) => c.n) : null };
+  },
+  tierAt: (x, z) => {
+    const col = Math.min(1023, Math.floor(x * 1024 / WORLD)), row = Math.min(1023, Math.floor(z * 1024 / WORLD));
+    return S.grid[row * 1024 + col];
+  },
+};
+
+load().catch((e) => { document.body.innerHTML = '<pre style="padding:20px;color:#f88">' + esc(e.stack || e) + '</pre>'; });
