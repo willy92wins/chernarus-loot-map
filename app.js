@@ -113,8 +113,18 @@ function buildUi() {
   $('closepanel').addEventListener('click', closePanel);
   $('q').addEventListener('input', onQuery);
   $('q').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { const li = $('sugg').querySelector('li'); if (li) li.click(); }
-    if (e.key === 'Escape') { $('sugg').classList.add('hidden'); }
+    if (e.key === 'Enter') {
+      const q = $('q').value.trim();
+      const ul = $('sugg');
+      if (!q || ul.classList.contains('hidden')) return;
+      const li = ul.querySelector('li[data-n]');
+      if (li) li.click();
+    }
+    if (e.key === 'Escape') {
+      const ul = $('sugg');
+      ul.classList.add('hidden');
+      ul.innerHTML = '';
+    }
   });
   map.on('click', (e) => {
     const lng = e.latlng.lng, lat = e.latlng.lat;
@@ -259,6 +269,8 @@ function runSearch(it) {
 function clearSearch() {
   S.search = null; S.matches = null; S.selected = -1;
   $('q').value = '';
+  $('sugg').classList.add('hidden');
+  $('sugg').innerHTML = '';
   hideMsg();
   rebuildMarkers();
   closePanel();
