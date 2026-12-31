@@ -322,16 +322,26 @@ function sugOnPointerDown(e) {
   e.preventDefault();
 }
 
+function sugIsInternalFocus(node) {
+  if (!node || typeof node.nodeType !== 'number') return false;
+  const q = $('q');
+  const ul = $('sugg');
+  return node === q || q.contains(node) || node === ul || ul.contains(node);
+}
+
+function sugFocusIsInternal() {
+  return sugIsInternalFocus(document.activeElement);
+}
+
 function sugOnPointerEnd(e) {
   if (!sugPointerSelecting) return;
   const down = sugPointerDownOption;
   sugPointerSelecting = false;
   sugPointerDownOption = null;
-  const q = $('q');
   const ul = $('sugg');
   if (ul.classList.contains('hidden')) return;
   const up = sugTargetOption(e);
-  if (document.activeElement === q && down && up === down) return;
+  if (sugFocusIsInternal() && down && up === down) return;
   sugDismissPopup();
 }
 
@@ -339,7 +349,7 @@ function sugOnPointerCancel() {
   if (!sugPointerSelecting) return;
   sugPointerSelecting = false;
   sugPointerDownOption = null;
-  if (document.activeElement !== $('q')) sugDismissPopup();
+  if (!sugFocusIsInternal()) sugDismissPopup();
 }
 
 function sugOnDocPointerDown(e) {
@@ -350,10 +360,7 @@ function sugOnDocPointerDown(e) {
 }
 
 function sugOnFocusOut(e) {
-  const q = $('q');
-  const ul = $('sugg');
-  const to = e.relatedTarget;
-  if (to && (q.contains(to) || ul.contains(to))) return;
+  if (sugIsInternalFocus(e.relatedTarget)) return;
   sugDismissPopup();
 }
 

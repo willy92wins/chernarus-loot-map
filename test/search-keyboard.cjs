@@ -12,7 +12,7 @@ function el(id) {
     const attrs = new Map();
     let html = '', children = [];
     const element = {
-      value: '', classes, events,
+      nodeType: 1, value: '', classes, events,
       setAttribute: (k,v) => attrs.set(k,String(v)), removeAttribute: k => attrs.delete(k), getAttribute: k => attrs.get(k) ?? null,
       classList: {add: x => classes.add(x), remove: x => classes.delete(x), contains: x => classes.has(x)},
       get innerHTML() { return html; },
@@ -20,7 +20,7 @@ function el(id) {
         html = value;
         children = id === 'sugg' ? [...value.matchAll(/<li([^>]*)>/g)].map(m => {
           const handlers = new Map(), props = new Map([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(x=>[x[1],x[2]])), classes = new Set();
-          return {id:props.get('id'),dataset:props.has('data-n')?{n:props.get('data-n')}:{},
+          return {nodeType:1,id:props.get('id'),dataset:props.has('data-n')?{n:props.get('data-n')}:{},
             classList:{add:x=>classes.add(x),remove:x=>classes.delete(x),contains:x=>classes.has(x)},
             getAttribute:k=>props.get(k)??null,setAttribute:(k,v)=>props.set(k,String(v)),
             addEventListener:(e,fn)=>handlers.set(e,fn),click:()=>handlers.get('click')?.(),scrollIntoView(){}};
@@ -156,3 +156,22 @@ suggestions.events.get('focusout')({target:suggestions,relatedTarget:el('ltiers'
 assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.getAttribute('aria-activedescendant'),null);
 assert.equal(q.value,'crate');assert.equal(calls.length,beforeDrag);
 console.log('focus inside and departure from the scrollable suggestion list: ok');
+
+// A focused native scroll region is also internal to the suggestion popup.
+input('crate');key('ArrowDown');vm.runInContext("document.activeElement=document.getElementById('sugg')",context);
+let picked=suggestions.querySelectorAll('li[data-n]')[1];
+suggestions.events.get('pointerdown')({...downEvent,target:{closest:()=>picked}});
+documentEvents.get('pointerup')({target:{closest:()=>picked}});
+assert.equal(q.getAttribute('aria-expanded'),'true');
+picked.click();assert.equal(q.value,'CrateBlue');assert.equal(q.getAttribute('aria-expanded'),'false');
+input('crate');vm.runInContext("document.activeElement=document.getElementById('sugg')",context);
+picked=suggestions.querySelectorAll('li[data-n]')[0];
+suggestions.events.get('pointerdown')({...downEvent,pointerType:'touch',target:{closest:()=>picked}});
+documentEvents.get('pointercancel')({target:{closest:()=>null}});
+assert.equal(q.getAttribute('aria-expanded'),'true');
+// Cross-option pointer end still dismisses when list owns focus.
+const other=suggestions.querySelectorAll('li[data-n]')[1];
+suggestions.events.get('pointerdown')({...downEvent,target:{closest:()=>picked}});
+documentEvents.get('pointerup')({target:{closest:()=>other}});
+assert.equal(q.getAttribute('aria-expanded'),'false');
+console.log('focused suggestion list: selection, scroll cancellation, and cross-option drag: ok');
