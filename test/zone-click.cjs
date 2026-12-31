@@ -154,3 +154,25 @@ for(let index=1;index<1024;index++){
 }
 console.log('4092 boundary flanks mapped correctly; 2046 exact ties failures',JSON.stringify(ties));
 assert.deepEqual(ties,{x:0,z:0});
+// The shipped grid samples one source cell out of each 4x4 block. These
+// two placement coordinates have building masks 2 and 20, but sampled
+// zone masks 0 and 4 respectively. Keep the two concepts distinct.
+const gridFile = path.resolve(__dirname, '..', 'data', 'tiers.bin');
+const actualGrid = new Uint8Array(fs.readFileSync(gridFile));
+assert.equal(actualGrid.length, 1024 * 1024);
+S.grid = actualGrid;
+for (const [x,z,mask] of [[6476.823,2430.056,0],[1194.104,6209.687,4]]) {
+  assert.equal(actualGrid[Math.floor(z/15)*1024+Math.floor(x/15)],mask);
+  const html = clickWorld(x,z);
+  assert.match(html,/Estimaci\u00f3n por muestreo de 15 \u00d7 15 m/);
+  assert.match(html,/consulta su ficha para ver el nivel \(tier\) del edificio/);
+  assert.doesNotMatch(html,/Nivel de la celda del mapa de tiers/);
+  if(mask === 0) {
+    assert.match(html,/>sin nivel en la muestra</);
+    assert.doesNotMatch(html,/>Tier[1-4]</);
+  } else {
+    assert.match(html,/>Tier3</);
+    assert.doesNotMatch(html,/>Unique</);
+  }
+}
+console.log('real sampled grid precision: ok');
