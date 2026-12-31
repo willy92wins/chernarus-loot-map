@@ -222,9 +222,10 @@ function markerVisibilityMode() {
   return 'hidden';
 }
 function rebuildMarkers() {
+  renderedMarkerMode = undefined;
   markerLayer.clearLayers();
   const z = map.getZoom();
-  renderedMarkerMode = markerVisibilityMode();
+  const nextMarkerMode = markerVisibilityMode();
   let shown = 0;
   const add = (i, color) => {
     const p = S.P[i];
@@ -247,6 +248,7 @@ function rebuildMarkers() {
   const filtered = S.tierAllowed !== 31 || S.usage >= 0;
   const mapActive = S.search || (S.buildings && z >= 5);
   if (shown === 0 && filtered && mapActive) showFiltersMsg(); else hideMsg();
+  renderedMarkerMode = nextMarkerMode;
 }
 
 // ---------- reglas CE ----------

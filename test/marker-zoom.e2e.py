@@ -6,8 +6,11 @@ from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1]
 ASSETS=ROOT
 APP=Path(sys.argv[1]) if len(sys.argv)>1 else ROOT/'app.js'
-meta={'usages':[], 'values':[], 'cats':['Fixture'], 'game':'test','ce_date':'test','ce_commit':'abc','tiles':'test','stats':{'placements':100,'items':0}}
-responses={'/data/meta.json':meta,'/data/items.json':[],'/data/groups.json':[{'u':0,'c':[{'t':[]}]}],'/data/placements.json':[[0,7000+i,7000+i,1,0] for i in range(100)]}
+meta={'usages':['FixtureA','FixtureB'], 'values':[], 'cats':['Fixture','Other'], 'tags':[], 'game':'test','ce_date':'test','ce_commit':'abc','tiles':'test','stats':{'placements':100,'items':1}}
+item={'n':'FixtureCrate','nom':1,'x':0,'c':0,'u':0,'v':0,'min':1,'r':0}
+groups=[{'n':'Fixture_Hall','u':1,'m':10,'c':[{'n':'Container','c':[0],'t':[],'u':0,'m':4,'p':1}]}, {'n':'Fixture_Other','u':2,'m':10,'c':[{'n':'Storage','c':[1],'t':[],'u':0,'m':4,'p':1}]}]
+placements=[[0 if i<3 else 1, 7430+50*(i%10), 7430+50*(i//10),1,0] for i in range(100)]
+responses={'/data/meta.json':meta,'/data/items.json':[item],'/data/groups.json':groups,'/data/placements.json':placements}
 assets={'/': ASSETS/'index.html','/app.js':APP,'/style.css':ASSETS/'style.css','/vendor/leaflet.js':ASSETS/'vendor/leaflet.js','/vendor/leaflet.css':ASSETS/'vendor/leaflet.css'}
 types={'.html':'text/html','.css':'text/css','.js':'application/javascript'}
 def route(request):
@@ -23,24 +26,48 @@ with sync_playwright() as pw:
  if os.environ.get('DOT_MAP_CHROMIUM_PATH'):options['executable_path']=os.environ['DOT_MAP_CHROMIUM_PATH']
  browser=pw.chromium.launch(**options)
  try:
-  page=browser.new_page(viewport={'width':1000,'height':700});page.route('**/*',route);errors=[];page.on('pageerror',lambda e:errors.append(str(e)));page.goto('http://dot-map.test/');page.wait_for_function("document.getElementById('ver').textContent.includes('CE test')")
+  page=browser.new_page(viewport={'width':1000,'height':700});page.route('**/*',route);errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+  page.add_init_script("""(() => {const old=window.fetch; let release; const gate=new Promise(r=>release=r); window.releaseFixture=release; window.fetch=async (...args)=>{const response=await old(...args); if(String(args[0]).endsWith('placements.json')) await gate; return response;};})();""")
+  page.goto('http://dot-map.test/');page.wait_for_function("typeof map !== 'undefined'");page.evaluate("map.setZoom(5,{animate:false}); releaseFixture();");page.wait_for_function("document.getElementById('ver').textContent.includes('CE test')")
   result=page.evaluate('''() => {
     const go=z=>map.setZoom(z,{animate:false});
     const layers=()=>markerLayer.getLayers();
     const count=()=>layers().length;
     function assert(cond,msg){if(!cond)throw Error(msg);}
+    const coords=x=>{const p=x.getLatLng();return [p.lat,p.lng]};
+    const point=x=>{assert(x._point,'missing projected point');return [x._point.x,x._point.y]};
+    const expected=x=>{const p=map.latLngToLayerPoint(x.getLatLng());return [p.x,p.y]};
+    const style=x=>[x.options.radius,x.options.fillColor,x.options.weight,x.options.fillOpacity];
+    assert(count()===100,'initial delayed render at zoom 5');
     go(4);assert(count()===0,'below threshold');go(5);assert(count()===100,'threshold count');
-    let before=layers(), projectedBefore=before[0]._point && [before[0]._point.x,before[0]._point.y];go(6);let after=layers();
+    let before=layers(), spatial=before.map(coords), styling=before.map(style), projectedBefore=point(before[0]);go(6);let after=layers();
     const highSame=after.length===before.length&&after.every((x,i)=>x===before[i]);
-    const projectedAfter=after[0]._point && [after[0]._point.x,after[0]._point.y];
-    const sameLatLng=before.every((x,i)=>x.getLatLng().equals(after[i].getLatLng()));
+    const projectedAfter=point(after[0]);
+    const sameLatLng=after.every((x,i)=>JSON.stringify(coords(x))===JSON.stringify(spatial[i]));
+    assert(after.every((x,i)=>JSON.stringify(style(x))===JSON.stringify(styling[i])),'style parity');
+    assert(after.every(x=>JSON.stringify(point(x))===JSON.stringify(expected(x))),'projected position');
+    assert(JSON.stringify(projectedBefore)!==JSON.stringify(projectedAfter),'projection changed');
     go(4);assert(count()===0,'threshold clear');go(3);assert(count()===0,'below stays empty');
-    S.search={generic:true};S.matches=new Map([[0,[]],[2,[]],[4,[]]]);rebuildMarkers();assert(count()===3,'search count');before=layers();go(4);after=layers();const searchSame=after.length===before.length&&after.every((x,i)=>x===before[i]);
-    S.tierAllowed=0;rebuildMarkers();assert(count()===0,'explicit filter clears');assert(!document.getElementById('msg').classList.contains('hidden'),'filter message visible');
-    S.tierAllowed=31;rebuildMarkers();assert(count()===3,'explicit filter restores');assert(document.getElementById('msg').classList.contains('hidden'),'filter message hidden');
-    S.search=null;S.matches=null;rebuildMarkers();assert(count()===0,'explicit search clear');go(5);assert(count()===100,'idle threshold restored');
-    S.buildings=false;rebuildMarkers();assert(count()===0,'explicit buildings off');go(6);assert(count()===0,'disabled stays hidden');S.buildings=true;rebuildMarkers();assert(count()===100,'explicit buildings on');
-    return {highSame,searchSame,sameLatLng,reprojected:JSON.stringify(projectedBefore)!==JSON.stringify(projectedAfter)};
+    return {highSame,sameLatLng,reprojected:true};
   }''')
-  print(json.dumps(result));assert not errors,errors;assert result=={'highSame':True,'searchSame':True,'sameLatLng':True,'reprojected':True},result
+  assert result=={'highSame':True,'sameLatLng':True,'reprojected':True},result
+  page.evaluate("() => {map.setView(toLL(S.P[55][1],S.P[55][2]),6,{animate:false});}")
+  xy=page.evaluate("(() => {const p=map.latLngToContainerPoint(markerLayer.getLayers()[55].getLatLng());const b=document.getElementById('map').getBoundingClientRect();return [b.left+p.x,b.top+p.y]})()")
+  page.mouse.click(*xy);assert page.evaluate('S.selected')==55;assert page.locator('#panel-body h2').inner_text()=='Fixture Other'
+  page.locator('#closepanel').click()
+  page.locator('#q').fill('FixtureCrate');page.locator('#sugg li[data-n="FixtureCrate"]').click();page.wait_for_function('map.getZoom()===5 && markerLayer.getLayers().length===3');page.wait_for_timeout(700)
+  assert page.evaluate('S.search.n')=='FixtureCrate'
+  search=page.evaluate("""() => {const before=markerLayer.getLayers(), values=before.map(x=>[x.getLatLng().lat,x.getLatLng().lng]);map.setZoom(4,{animate:false});const after=markerLayer.getLayers();return after.length===3&&after.every((x,i)=>x===before[i]&&x.options.radius===4.2&&x.options.fillColor==='#58b0ff'&&JSON.stringify([x.getLatLng().lat,x.getLatLng().lng])===JSON.stringify(values[i]));}""");assert search
+  page.locator('#tierFilter input[data-bit="1"]').uncheck();assert page.evaluate('markerLayer.getLayers().length')==0;assert page.locator('#msg').is_visible()
+  page.locator('#tierFilter input[data-bit="1"]').check();assert page.evaluate('markerLayer.getLayers().length')==3;assert not page.locator('#msg').is_visible()
+  page.locator('#usageFilter').select_option('1');assert page.evaluate('markerLayer.getLayers().length')==0;assert page.locator('#msg').is_visible()
+  page.locator('#usageFilter').select_option('-1');assert page.evaluate('markerLayer.getLayers().length')==3;assert not page.locator('#msg').is_visible()
+  page.locator('#clearsearch').click();assert page.evaluate('markerLayer.getLayers().length')==0
+  page.evaluate('() => {map.setZoom(5,{animate:false});}');assert page.evaluate('markerLayer.getLayers().length')==100
+  page.locator('#lbuild').uncheck();assert page.evaluate('markerLayer.getLayers().length')==0;page.evaluate('() => {map.setZoom(6,{animate:false});}');assert page.evaluate('markerLayer.getLayers().length')==0;page.locator('#lbuild').check();assert page.evaluate('markerLayer.getLayers().length')==100
+  # Actual search/clear listeners run synchronously while flyTo is pending; verify final idle mode.
+  page.locator('#q').fill('FixtureCrate');page.evaluate("document.querySelector('#sugg li[data-n=FixtureCrate]').click(); document.getElementById('clearsearch').click();");page.wait_for_timeout(900);assert page.evaluate('S.search===null && markerLayer.getLayers().length===(map.getZoom()>=5?100:0)')
+  # Explicit data rebuild installs new instances even when semantic visibility mode does not change.
+  page.evaluate('() => {map.setZoom(5,{animate:false});}');assert page.evaluate("""() => {const previous=markerLayer.getLayers();S.P[0]=[0,S.P[0][1]+10,S.P[0][2],1,0];rebuildMarkers();const updated=markerLayer.getLayers();map.setZoom(6,{animate:false});return updated.length===100&&updated[0]!==previous[0]&&updated[0].getLatLng().equals(toLL(S.P[0][1],S.P[0][2]))&&markerLayer.getLayers().every((x,i)=>x===updated[i]);}""")
+  print(json.dumps({**result,'searchSame':search,'actualClick':True,'controls':True,'delayedLoad':True,'clearDuringFlight':True,'explicitData':True}));assert not errors,errors
  finally:browser.close()
