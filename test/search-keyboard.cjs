@@ -9,16 +9,21 @@ function el(id) {
   if (!nodes.has(id)) {
     const classes = new Set(id === 'sugg' ? ['hidden'] : []);
     const events = new Map();
+    const attrs = new Map();
     let html = '', children = [];
     const element = {
       value: '', classes, events,
+      setAttribute: (k,v) => attrs.set(k,String(v)), removeAttribute: k => attrs.delete(k), getAttribute: k => attrs.get(k) ?? null,
       classList: {add: x => classes.add(x), remove: x => classes.delete(x), contains: x => classes.has(x)},
       get innerHTML() { return html; },
       set innerHTML(value) {
         html = value;
-        children = id === 'sugg' ? [...value.matchAll(/<li(?: data-n="([^"]+)")?>/g)].map(m => {
-          const handlers = new Map();
-          return {dataset: m[1] ? {n:m[1]} : {}, addEventListener:(e,fn) => handlers.set(e,fn), click: () => handlers.get('click')?.()};
+        children = id === 'sugg' ? [...value.matchAll(/<li([^>]*)>/g)].map(m => {
+          const handlers = new Map(), props = new Map([...m[1].matchAll(/([\w-]+)="([^"]*)"/g)].map(x=>[x[1],x[2]])), classes = new Set();
+          return {id:props.get('id'),dataset:props.has('data-n')?{n:props.get('data-n')}:{},
+            classList:{add:x=>classes.add(x),remove:x=>classes.delete(x),contains:x=>classes.has(x)},
+            getAttribute:k=>props.get(k)??null,setAttribute:(k,v)=>props.set(k,String(v)),
+            addEventListener:(e,fn)=>handlers.set(e,fn),click:()=>handlers.get('click')?.(),scrollIntoView(){}};
         }) : [];
       },
       querySelector(selector) {
@@ -64,3 +69,30 @@ vm.runInContext('clearSearch()',context);rebuilds=0;closes=0;input('');
 assert.deepEqual({rebuilds,closes},{rebuilds:0,closes:0},'inactive empty input is a no-op');
 assert.deepEqual(emptyActive,{search:null,matches:null,selected:-1,rebuilds:1,closes:1,hidden:true,suggestions:''},'empty active search resets results and redraws unfiltered');
 console.log('empty active search resets state: ok');
+
+// Multiple visible suggestions must be selectable without a mouse.
+calls.length=0;vm.runInContext("clearSearch(); S.items=[{n:'Crate',nom:1,x:0,c:0},{n:'CrateBlue',nom:1,x:0,c:0}];",context);
+input('crate');key('ArrowDown');key('ArrowDown');key('Enter');
+assert.deepEqual(calls,['CrateBlue'],'keyboard must reach a non-first visible suggestion');
+
+assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.getAttribute('aria-activedescendant'),null);
+function assertActive(n){
+  const opts=suggestions.querySelectorAll('li[data-n]');
+  assert.equal(q.getAttribute('aria-expanded'),'true');
+  assert.equal(q.getAttribute('aria-activedescendant'),opts[n].id);
+  for(let i=0;i<opts.length;i++){
+    assert.equal(opts[i].getAttribute('aria-selected'),String(i===n));
+    assert.equal(opts[i].classList.contains('on'),i===n);
+  }
+}
+input('crate');key('ArrowUp');assertActive(1);key('ArrowUp');key('ArrowUp');assertActive(0);
+key('ArrowDown');key('ArrowDown');assertActive(1);key('Escape');
+assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.getAttribute('aria-activedescendant'),null);
+input('crate');key('ArrowDown');key('ArrowDown');assertActive(1);input('crat');assert.equal(q.getAttribute('aria-activedescendant'),null);
+key('Enter');assert.equal(calls.at(-1),'Crate');
+input('crate');suggestions.querySelectorAll('li[data-n]')[1].click();assert.equal(calls.at(-1),'CrateBlue');
+assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.getAttribute('aria-activedescendant'),null);
+input('unknown');key('ArrowDown');key('ArrowUp');assert.equal(q.getAttribute('aria-activedescendant'),null);
+assert.equal(suggestions.querySelectorAll('li[data-n]').length,0);
+vm.runInContext('clearSearch()',context);assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.getAttribute('aria-activedescendant'),null);
+console.log('keyboard options, ARIA, reset and mouse selection: ok');

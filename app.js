@@ -119,17 +119,36 @@ function buildUi() {
   $('closepanel').addEventListener('click', closePanel);
   $('q').addEventListener('input', onQuery);
   $('q').addEventListener('keydown', (e) => {
+    const q = $('q');
+    const ul = $('sugg');
+    const open = !ul.classList.contains('hidden');
+    const opts = open ? sugOptionNodes() : [];
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (!open || !opts.length) return;
+      e.preventDefault();
+      const current = sugActiveIndex >= 0 && sugActiveIndex < opts.length ? sugActiveIndex : -1;
+      if (e.key === 'ArrowDown') {
+        setSugActive(current < 0 ? 0 : Math.min(current + 1, opts.length - 1));
+      } else {
+        setSugActive(current < 0 ? opts.length - 1 : Math.max(current - 1, 0));
+      }
+      return;
+    }
     if (e.key === 'Enter') {
-      const q = $('q').value.trim();
-      const ul = $('sugg');
-      if (!q || ul.classList.contains('hidden')) return;
-      const li = ul.querySelector('li[data-n]');
-      if (li) li.click();
+      const query = q.value.trim();
+      if (!query || !open) return;
+      const li = sugActiveIndex >= 0 && sugActiveIndex < opts.length ? opts[sugActiveIndex] : opts[0];
+      if (li) {
+        e.preventDefault();
+        li.click();
+      }
+      return;
     }
     if (e.key === 'Escape') {
-      const ul = $('sugg');
+      resetSugActive();
       ul.classList.add('hidden');
       ul.innerHTML = '';
+      q.setAttribute('aria-expanded', 'false');
     }
   });
   map.on('click', (e) => {
@@ -221,9 +240,44 @@ function containerItems(pi, c) {
 }
 
 // ---------- búsqueda ----------
+let sugActiveIndex = -1;
+
+function sugOptionNodes() {
+  return Array.from($('sugg').querySelectorAll('li[data-n]'));
+}
+
+function setSugActive(index) {
+  const q = $('q');
+  const opts = sugOptionNodes();
+  for (const li of opts) {
+    li.classList.remove('on');
+    li.setAttribute('aria-selected', 'false');
+  }
+  if (index < 0 || index >= opts.length) {
+    sugActiveIndex = -1;
+    q.removeAttribute('aria-activedescendant');
+    return;
+  }
+  const li = opts[index];
+  sugActiveIndex = index;
+  li.classList.add('on');
+  li.setAttribute('aria-selected', 'true');
+  q.setAttribute('aria-activedescendant', li.id);
+  if (typeof li.scrollIntoView === 'function') {
+    li.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function resetSugActive() {
+  setSugActive(-1);
+}
+
 function onQuery() {
-  const q = $('q').value.trim().toLowerCase();
+  const input = $('q');
+  const q = input.value.trim().toLowerCase();
   const ul = $('sugg');
+  resetSugActive();
+  input.setAttribute('aria-expanded', 'false');
   if (!q) {
     if (S.search) clearSearch();
     else { ul.classList.add('hidden'); ul.innerHTML = ''; }
@@ -245,15 +299,18 @@ function onQuery() {
     seen.add(nm); hits.push([score, it]);
   }
   hits.sort((a, b) => a[0] - b[0] || a[1].n.localeCompare(b[1].n));
-  ul.innerHTML = hits.slice(0, 14).map(([, it]) =>
-    `<li data-n="${esc(it.n)}"><span>${esc(it.n)}</span><small>${esc(S.meta.cats[it.c] || '')}</small></li>`).join('')
-    || '<li><span>Sin resultados</span></li>';
+  ul.innerHTML = hits.slice(0, 14).map(([, it], i) =>
+    `<li id="sugg-opt-${i}" role="option" aria-selected="false" data-n="${esc(it.n)}"><span>${esc(it.n)}</span><small>${esc(S.meta.cats[it.c] || '')}</small></li>`).join('')
+    || '<li role="presentation"><span>Sin resultados</span></li>';
   ul.classList.remove('hidden');
+  input.setAttribute('aria-expanded', 'true');
   for (const li of ul.querySelectorAll('li[data-n]')) {
     li.addEventListener('click', () => {
       const it = S.items.find((x) => x.n === li.dataset.n);
+      resetSugActive();
       ul.classList.add('hidden');
-      $('q').value = it.n;
+      input.setAttribute('aria-expanded', 'false');
+      input.value = it.n;
       runSearch(it);
     });
   }
@@ -278,7 +335,9 @@ function runSearch(it) {
 
 function clearSearch() {
   S.search = null; S.matches = null; S.selected = -1;
+  resetSugActive();
   $('q').value = '';
+  $('q').setAttribute('aria-expanded', 'false');
   $('sugg').classList.add('hidden');
   $('sugg').innerHTML = '';
   hideMsg();
