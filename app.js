@@ -399,8 +399,8 @@ function showZone(x, z) {
   const html = `
     <h2>Zona</h2>
     <div class="sub">x ${fmt(x)} · z ${fmt(z)}</div>
-    <div class="row">${tn.length ? tn.map((n) => { const t = TIERS.find((q) => q.n === n); return `<span class="tag tier" style="background:${t.c}">${n}</span>`; }).join('') : '<span class="tag">sin nivel</span>'}</div>
-    <div class="why">Nivel de la celda del mapa de tiers (areaflags.map, 4096×4096). Los edificios cercanos aparecen al acercar el mapa; haz clic en uno para ver su loot.</div>`;
+    <div class="row">${tn.length ? tn.map((n) => { const t = TIERS.find((q) => q.n === n); return `<span class="tag tier" style="background:${t.c}">${n}</span>`; }).join('') : '<span class="tag">sin nivel en la muestra</span>'}</div>
+    <div class="why">Estimación por muestreo de 15 × 15 m: la malla de 1024×1024 toma una de cada 4×4 celdas del mapa de origen (areaflags.map, 4096×4096). Los edificios cercanos aparecen al acercar el mapa; haz clic en uno para ver su loot y consulta su ficha para ver el nivel (tier) del edificio.</div>`;
   openPanel(html);
 }
 
