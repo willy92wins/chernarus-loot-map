@@ -40,6 +40,7 @@ const context = vm.createContext({
     layerGroup: () => ({ addTo() { return this; } }),
   },
   document: {
+    addEventListener() {},
     getElementById: el,
     createElement: () => el('temp'),
     body: { classList: { add() {}, remove() {} } },

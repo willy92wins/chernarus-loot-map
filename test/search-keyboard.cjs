@@ -38,7 +38,8 @@ function el(id) {
   return nodes.get(id);
 }
 const map = {setView(){return this;},on(){return this;},getZoom(){return 2;}};
-const context=vm.createContext({L:{Util:{extend:Object.assign},CRS:{Simple:{}},Transformation:function(){},map:()=>map,latLng:(lat,lng)=>({lat,lng}),canvas:()=>({}),layerGroup:()=>({addTo(){return this;}})},document:{getElementById:el,createElement:()=>el('temp'),body:{classList:{add(){},remove(){}}}},fetch:()=>new Promise(()=>{}),window:{},console});
+const documentEvents=new Map();
+const context=vm.createContext({L:{Util:{extend:Object.assign},CRS:{Simple:{}},Transformation:function(){},map:()=>map,latLng:(lat,lng)=>({lat,lng}),canvas:()=>({}),layerGroup:()=>({addTo(){return this;}})},document:{addEventListener:(e,fn)=>documentEvents.set(e,fn),getElementById:el,createElement:()=>el('temp'),body:{classList:{add(){},remove(){}}}},fetch:()=>new Promise(()=>{}),window:{},console});
 vm.runInContext(fs.readFileSync(appPath,'utf8'),context,{filename:appPath});
 const calls=[];context.record = name => calls.push(name);
 vm.runInContext("S.meta={usages:[],values:[],cats:['General'],game:'test',ce_date:'test',ce_commit:'abc',tiles:'test',stats:{placements:0,items:1}}; S.items=[{n:'Crate',nom:1,x:0,c:0}]; S.grid=new Uint8Array(1024*1024); rebuildMarkers=()=>{}; hideMsg=()=>{}; closePanel=()=>{}; runSearch=it=>{S.search=it;record(it.n);}; buildUi();",context);
@@ -110,3 +111,14 @@ assert.equal(suggestions.classes.has('hidden'),true);assert.equal(el('sugg-statu
 assert.equal(key('Escape'),true);assert.equal(el('sugg-status').textContent,'');
 input('crate');assert.equal(el('sugg-status').textContent,'');
 console.log('composition, caret and live empty-state semantics: ok');
+
+// Popup dismissal does not commit a different result or alter typed text.
+calls.length=0;input('crate');key('ArrowDown');key('Enter');
+input('crat');key('ArrowDown');const committed=vm.runInContext('S.search.n',context);
+const beforeTab=calls.length;assert.equal(key('Tab'),false);assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.getAttribute('aria-activedescendant'),null);assert.equal(q.value,'crat');assert.equal(calls.length,beforeTab);assert.equal(vm.runInContext('S.search.n',context),committed);
+q.events.get('focus')({target:q});assert.equal(q.getAttribute('aria-expanded'),'true');
+q.events.get('focusout')({target:q,relatedTarget:null});assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.getAttribute('aria-activedescendant'),null);
+input('unknown');assert.equal(el('sugg-status').textContent,'Sin resultados');key('Tab',{shiftKey:true});assert.equal(el('sugg-status').textContent,'');assert.equal(q.value,'unknown');
+input('crate');documentEvents.get('pointerdown')({target:{closest:()=>null}});assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.value,'crate');
+input('crate');const opt=suggestions.querySelectorAll('li[data-n]')[1];const count=calls.length;opt.click();assert.equal(calls.length,count+1);q.events.get('focusout')({target:q,relatedTarget:null});q.events.get('focus')({target:q});assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.value,'CrateBlue');
+console.log('focus departure, refocus and committed selection: ok');

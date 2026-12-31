@@ -118,8 +118,21 @@ function buildUi() {
 
   $('closepanel').addEventListener('click', closePanel);
   $('q').addEventListener('input', onQuery);
+  $('q').addEventListener('focus', sugOnFocus);
+  $('q').addEventListener('focusout', sugOnFocusOut);
+  $('sugg').addEventListener('pointerdown', sugOnPointerDown);
+  $('sugg').addEventListener('mousedown', sugOnPointerDown);
+  document.addEventListener('pointerdown', sugOnDocPointerDown, true);
+  document.addEventListener('mousedown', sugOnDocPointerDown, true);
+  document.addEventListener('pointerup', sugOnPointerEnd, true);
+  document.addEventListener('mouseup', sugOnPointerEnd, true);
+  document.addEventListener('pointercancel', sugOnPointerCancel, true);
   $('q').addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === 'Tab') {
+      sugDismissPopup();
+      return;
+    }
     const q = $('q');
     const ul = $('sugg');
     const open = !ul.classList.contains('hidden');
@@ -153,11 +166,7 @@ function buildUi() {
       const status = $('sugg-status');
       const statusShown = !!(status && status.textContent);
       if (open || statusShown) e.preventDefault();
-      resetSugActive();
-      ul.classList.add('hidden');
-      ul.innerHTML = '';
-      q.setAttribute('aria-expanded', 'false');
-      if (status) status.textContent = '';
+      sugDismissPopup();
     }
   });
   map.on('click', (e) => {
@@ -250,6 +259,8 @@ function containerItems(pi, c) {
 
 // ---------- búsqueda ----------
 let sugActiveIndex = -1;
+let sugCommitted = false;
+let sugPointerSelecting = false;
 
 function sugOptionNodes() {
   return Array.from($('sugg').querySelectorAll('li[data-n]'));
@@ -281,11 +292,73 @@ function resetSugActive() {
   setSugActive(-1);
 }
 
+function sugDismissPopup() {
+  const q = $('q');
+  const ul = $('sugg');
+  const status = $('sugg-status');
+  resetSugActive();
+  ul.classList.add('hidden');
+  ul.innerHTML = '';
+  q.setAttribute('aria-expanded', 'false');
+  if (status) status.textContent = '';
+  sugPointerSelecting = false;
+}
+
+function sugTargetOption(e) {
+  const t = e && e.target;
+  return t && typeof t.closest === 'function' ? t.closest('#sugg li[data-n]') : null;
+}
+
+function sugOnPointerDown(e) {
+  if (e.type === 'pointerdown' && e.pointerType === 'mouse' && e.button !== 0) return;
+  if (e.type === 'mousedown' && e.button !== 0) return;
+  if (!sugTargetOption(e)) return;
+  sugPointerSelecting = true;
+  e.preventDefault();
+}
+
+function sugOnPointerEnd(e) {
+  if (!sugPointerSelecting) return;
+  sugPointerSelecting = false;
+  const q = $('q');
+  const ul = $('sugg');
+  if (ul.classList.contains('hidden') || document.activeElement === q) return;
+  if (sugTargetOption(e)) return;
+  sugDismissPopup();
+}
+
+function sugOnPointerCancel() {
+  if (!sugPointerSelecting) return;
+  sugPointerSelecting = false;
+  if (document.activeElement !== $('q')) sugDismissPopup();
+}
+
+function sugOnDocPointerDown(e) {
+  const t = e && e.target;
+  if (!t || typeof t.closest !== 'function') return;
+  if (t.closest('#q') || t.closest('#sugg')) return;
+  sugDismissPopup();
+}
+
+function sugOnFocusOut(e) {
+  if (sugPointerSelecting) return;
+  if (e.relatedTarget && $('sugg').contains(e.relatedTarget)) return;
+  sugDismissPopup();
+}
+
+function sugOnFocus() {
+  const q = $('q');
+  const ul = $('sugg');
+  if (sugCommitted || !q.value.trim() || !ul.classList.contains('hidden')) return;
+  onQuery();
+}
+
 function onQuery() {
   const input = $('q');
   const q = input.value.trim().toLowerCase();
   const ul = $('sugg');
   const status = $('sugg-status');
+  sugCommitted = false;
   resetSugActive();
   input.setAttribute('aria-expanded', 'false');
   if (status) status.textContent = '';
@@ -324,11 +397,9 @@ function onQuery() {
   for (const li of ul.querySelectorAll('li[data-n]')) {
     li.addEventListener('click', () => {
       const it = S.items.find((x) => x.n === li.dataset.n);
-      resetSugActive();
-      ul.classList.add('hidden');
-      input.setAttribute('aria-expanded', 'false');
-      if (status) status.textContent = '';
+      sugDismissPopup();
       input.value = it.n;
+      sugCommitted = true;
       runSearch(it);
     });
   }
@@ -353,6 +424,8 @@ function runSearch(it) {
 
 function clearSearch() {
   S.search = null; S.matches = null; S.selected = -1;
+  sugCommitted = false;
+  sugPointerSelecting = false;
   resetSugActive();
   $('q').value = '';
   $('q').setAttribute('aria-expanded', 'false');
