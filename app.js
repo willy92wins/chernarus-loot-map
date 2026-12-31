@@ -123,6 +123,16 @@ function buildUi() {
   $('sugg').addEventListener('focusout', sugOnFocusOut);
   $('sugg').addEventListener('pointerdown', sugOnPointerDown);
   $('sugg').addEventListener('mousedown', sugOnPointerDown);
+  $('sugg').addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key !== 'Escape') return;
+    const status = $('sugg-status');
+    const statusShown = !!(status && status.textContent);
+    const ul = $('sugg');
+    if (!ul.classList.contains('hidden') || statusShown) e.preventDefault();
+    $('q').focus();
+    sugDismissPopup();
+  });
   document.addEventListener('pointerdown', sugOnDocPointerDown, true);
   document.addEventListener('mousedown', sugOnDocPointerDown, true);
   document.addEventListener('pointerup', sugOnPointerEnd, true);
@@ -420,6 +430,7 @@ function onQuery() {
       sugDismissPopup();
       input.value = it.n;
       sugCommitted = true;
+      input.focus();
       runSearch(it);
     });
   }

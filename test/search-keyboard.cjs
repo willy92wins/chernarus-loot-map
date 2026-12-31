@@ -13,6 +13,13 @@ function el(id) {
     let html = '', children = [];
     const element = {
       nodeType: 1, value: '', classes, events,
+      focus() {
+        const old=context.document.activeElement;
+        if(old===element)return;
+        context.document.activeElement=element;
+        old?.events?.get('focusout')?.({target:old,relatedTarget:element});
+        events.get('focus')?.({target:element,relatedTarget:old});
+      },
       setAttribute: (k,v) => attrs.set(k,String(v)), removeAttribute: k => attrs.delete(k), getAttribute: k => attrs.get(k) ?? null,
       classList: {add: x => classes.add(x), remove: x => classes.delete(x), contains: x => classes.has(x)},
       get innerHTML() { return html; },
@@ -175,3 +182,19 @@ suggestions.events.get('pointerdown')({...downEvent,target:{closest:()=>picked}}
 documentEvents.get('pointerup')({target:{closest:()=>other}});
 assert.equal(q.getAttribute('aria-expanded'),'false');
 console.log('focused suggestion list: selection, scroll cancellation, and cross-option drag: ok');
+
+// Selection and Escape from a focused overflow region return focus to input
+// without reopening or changing the previously committed search.
+input('crate');key('ArrowDown');suggestions.focus();
+let chosen=suggestions.querySelectorAll('li[data-n]')[1];
+suggestions.events.get('pointerdown')({...downEvent,target:{closest:()=>chosen}});
+documentEvents.get('pointerup')({target:{closest:()=>chosen}});
+chosen.click();assert.equal(context.document.activeElement,q);
+assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.value,'CrateBlue');
+const previous=vm.runInContext('S.search.n',context);
+input('crate');suggestions.focus();let escPrevented=false;
+suggestions.events.get('keydown')({key:'Escape',preventDefault(){escPrevented=true;}});
+assert.equal(escPrevented,true);assert.equal(context.document.activeElement,q);
+assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.getAttribute('aria-activedescendant'),null);
+assert.equal(q.value,'crate');assert.equal(vm.runInContext('S.search.n',context),previous);
+console.log('focused list restores input after selection and Escape: ok');
