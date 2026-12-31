@@ -58,13 +58,14 @@ vm.runInContext(
 );
 
 
-vm.runInContext("S.items=[{n:'Crate',nom:1,x:0,c:0},{n:'CrateLarge',nom:1,x:0,c:0},{n:'WoodCrate',nom:1,x:0,c:0},{n:'CrateHidden',nom:1,x:16,c:0},{n:'CrateDisabled',nom:0,x:0,c:0},{n:'CrateCrafted',nom:1,x:1,c:0},{n:'BloodBagEmpty',nom:1,x:0,c:0},{n:'BloodContainer',nom:1,x:0,c:0},{n:'ABlood',nom:1,x:0,c:0},{n:'crate',nom:1,x:0,c:0}]; S.meta.cats=['General'];",context);
+vm.runInContext("S.items=[{n:'Crate',nom:1,x:0,c:0},{n:'CrateLarge',nom:1,x:0,c:0},{n:'WoodCrate',nom:1,x:0,c:0},{n:'CrateHidden',nom:1,x:16,c:0},{n:'CrateDisabled',nom:0,x:0,c:0},{n:'CrateCrafted',nom:1,x:1,c:0},{n:'BloodBagEmpty',nom:1,x:0,c:0},{n:'BloodA',nom:1,x:0,c:0},{n:'ABlood',nom:1,x:0,c:0},{n:'crate',nom:1,x:0,c:0}]; S.meta.cats=['General'];",context);
 function query(q){el('q').value=q;vm.runInContext('onQuery()',context);return el('sugg').innerHTML}
 function names(html){return Array.from(html.matchAll(/data-n="([^"]+)"/g),x=>x[1])}
 for (const q of ['constructor','__proto__','unlisted ordinary text']){
- assert.match(query(q),/Sin resultados/,q);
+ assert.deepEqual(names(query('crate')),['Crate','CrateLarge','WoodCrate']);
+ assert.equal(query(q),'<li><span>Sin resultados</span></li>',q);
 }
 assert.deepEqual(names(query('  CrAtE  ')),['Crate','CrateLarge','WoodCrate']);
-assert.deepEqual(names(query('blood')),['BloodBagEmpty','BloodContainer','ABlood']);
+assert.deepEqual(names(query('blood')),['BloodBagEmpty','BloodA','ABlood']);
 assert.equal(query(''),'');
 console.log('ordinary unknown text, aliases, ranking, filtering and empty search: ok');
