@@ -118,7 +118,25 @@ function buildUi() {
   });
   map.on('click', (e) => {
     const lng = e.latlng.lng, lat = e.latlng.lat;
-    showZone((lng * WORLD) / C, ((1 - lat) * WORLD) / C);
+    const x = (lng * WORLD) / (UNIT * C);
+    const z = ((UNIT - lat) * WORLD) / (UNIT * C);
+    const eps = 1e-9;
+    const validX = Number.isFinite(x) && x >= -eps && x <= WORLD + eps;
+    if (!validX || !Number.isFinite(z) || z < -eps) return;
+    let zSafe = Math.min(WORLD, Math.max(0, z));
+    if (z > WORLD + eps) {
+      const lp = e.layerPoint;
+      if (!lp || !Number.isFinite(lp.x) || !Number.isFinite(lp.y) ||
+          typeof map.layerPointToLatLng !== 'function' ||
+          typeof map.latLngToLayerPoint !== 'function') return;
+      const projected = map.layerPointToLatLng(lp);
+      if (projected.lat !== lat || projected.lng !== lng) return;
+      const topLeft = map.latLngToLayerPoint(toLL(0, WORLD));
+      const bottomRight = map.latLngToLayerPoint(toLL(WORLD, 0));
+      if (lp.y !== topLeft.y || lp.x < topLeft.x || lp.x >= bottomRight.x) return;
+      zSafe = WORLD;
+    }
+    showZone(Math.min(WORLD, Math.max(0, x)), zSafe);
   });
   map.on('zoomend', rebuildMarkers);
 }
@@ -346,8 +364,13 @@ function fmt(v) { return Math.round(v * 100) / 100; }
 // ---------- zona ----------
 function showZone(x, z) {
   if (!S.grid) return;
-  const col = Math.min(1023, Math.floor(x * 1024 / WORLD));
-  const row = Math.min(1023, Math.floor(z * 1024 / WORLD));
+  if (!Number.isFinite(x) || !Number.isFinite(z) || x < 0 || x > WORLD || z < 0 || z > WORLD) return;
+  const snap = (v) => {
+    const r = Math.round(v);
+    return Math.abs(v - r) <= 1e-10 ? r : v;
+  };
+  const col = Math.min(1023, Math.floor(snap(x * 1024 / WORLD)));
+  const row = Math.min(1023, Math.floor(snap(z * 1024 / WORLD)));
   if (col < 0 || row < 0 || col > 1023 || row > 1023) return;
   const mask = S.grid[row * 1024 + col];
   const tn = tierMaskNames(mask);
