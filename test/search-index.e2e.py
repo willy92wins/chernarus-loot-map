@@ -89,6 +89,11 @@ with sync_playwright() as pw:
           S.items=[{...before[0],n:'NewCrateX',nom:1,x:0}, ...before.slice(0,7)];
           for(const q of ['crate','newcrate','box','unknown'])check(q);
           S.items=before;check('crate');
+          for (let i=0;i<300;i++) {
+            check('unique-missing-'+i);
+            if (typeof sugAutoCache !== 'undefined' && sugAutoCache.results.size > 256) throw Error('unbounded cache');
+          }
+          for(const q of queries) check(q);
           return {lowerCalls,compareCalls};
         }""")
         assert not errors, errors

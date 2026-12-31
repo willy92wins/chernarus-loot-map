@@ -385,37 +385,32 @@ function sugOnFocus() {
 
 let sugAutoCache = null;
 
-function sugAutoRows() {
-  if (sugAutoCache && sugAutoCache.items === S.items) return sugAutoCache;
-  const rows = [];
+function sugAutoResults(q, alias) {
+  if (!sugAutoCache || sugAutoCache.items !== S.items) {
+    sugAutoCache = { items: S.items, results: new Map() };
+  }
+  const cache = sugAutoCache;
+  const cached = cache.results.get(q);
+  if (cached && cached.alias === alias) return cached.items;
   const seen = new Set();
-  const items = S.items;
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    if (it.x === 16) continue;
-    if (it.nom <= 0 || it.x & 1) continue;
+  const hits = [];
+  for (const it of S.items) {
+    if (it.x === 16) continue;               // sin usage: ubicación sin confirmar
+    if (it.nom <= 0 || it.x & 1) continue;   // sin nominal: fuera del índice ordinario
     const nm = it.n.toLowerCase();
+    let score = 0;
+    if (nm === q || (alias && nm === alias)) score = 1;
+    else if (nm.startsWith(q)) score = 2;
+    else if (nm.includes(q)) score = 3;
+    if (!score) continue;
     if (seen.has(nm)) continue;
-    seen.add(nm);
-    rows.push({ it, nm, pos: i });
+    seen.add(nm); hits.push([score, it]);
   }
-  sugAutoCache = { items, rows, results: new Map() };
-  return sugAutoCache;
-}
-
-function sugAutoCmp(a, b) {
-  return a.it.n.localeCompare(b.it.n) || a.pos - b.pos;
-}
-
-function sugAutoInsert(bucket, row) {
-  let lo = 0, hi = bucket.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (sugAutoCmp(row, bucket[mid]) < 0) hi = mid;
-    else lo = mid + 1;
-  }
-  bucket.splice(lo, 0, row);
-  if (bucket.length > 14) bucket.pop();
+  hits.sort((a, b) => a[0] - b[0] || a[1].n.localeCompare(b[1].n));
+  const topItems = hits.slice(0, 14).map(([, it]) => it);
+  if (cache.results.size >= 256) cache.results.clear();
+  cache.results.set(q, { alias, items: topItems });
+  return topItems;
 }
 
 function onQuery() {
@@ -435,29 +430,7 @@ function onQuery() {
     return;
   }
   const alias = Object.prototype.hasOwnProperty.call(ALIASES, q) && typeof ALIASES[q] === 'string' ? ALIASES[q].toLowerCase() : '';
-  const cache = sugAutoRows();
-  const cached = cache.results.get(q);
-  let topItems;
-  if (cached && cached.alias === alias) {
-    topItems = cached.items;
-  } else {
-    const b1 = [], b2 = [], b3 = [];
-    for (const row of cache.rows) {
-      const nm = row.nm;
-      let score = 0;
-      if (nm === q || (alias && nm === alias)) score = 1;
-      else if (nm.startsWith(q)) score = 2;
-      else if (nm.includes(q)) score = 3;
-      if (!score) continue;
-      const bucket = score === 1 ? b1 : score === 2 ? b2 : b3;
-      if (bucket.length === 14 && sugAutoCmp(row, bucket[13]) >= 0) continue;
-      sugAutoInsert(bucket, row);
-    }
-    const top = b1.concat(b2, b3).slice(0, 14);
-    topItems = top.map((row) => row.it);
-    if (cache.results.size >= 256) cache.results.clear();
-    cache.results.set(q, { alias, items: topItems });
-  }
+  const topItems = sugAutoResults(q, alias);
   if (!topItems.length) {
     ul.innerHTML = '';
     ul.classList.add('hidden');
