@@ -64,13 +64,19 @@ function initMapLayers() {
 
 // ---------- datos ----------
 async function load() {
+  const get = async (url, body) => {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('HTTP ' + r.status + ': ' + url);
+    return r[body]();
+  };
   const [meta, items, groups, P] = await Promise.all([
-    fetch('data/meta.json').then((r) => r.json()),
-    fetch('data/items.json').then((r) => r.json()),
-    fetch('data/groups.json').then((r) => r.json()),
-    fetch('data/placements.json').then((r) => r.json()),
+    get('data/meta.json', 'json'),
+    get('data/items.json', 'json'),
+    get('data/groups.json', 'json'),
+    get('data/placements.json', 'json'),
   ]);
-  const bin = await fetch('data/tiers.bin').then((r) => r.arrayBuffer());
+  const bin = await get('data/tiers.bin', 'arrayBuffer');
+  if (bin.byteLength !== 1024 * 1024) throw new Error('Invalid tiers.bin byteLength');
   S.meta = meta; S.items = items; S.groups = groups; S.P = P; S.grid = new Uint8Array(bin);
   for (const g of S.groups) {
     for (const c of g.c) {
