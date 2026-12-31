@@ -51,8 +51,28 @@ with sync_playwright() as pw:
     return {highSame,sameLatLng,reprojected:true};
   }''')
   assert result=={'highSame':True,'sameLatLng':True,'reprojected':True},result
-  page.evaluate("() => {map.setView(toLL(S.P[55][1],S.P[55][2]),6,{animate:false});}")
-  xy=page.evaluate("(() => {const p=map.latLngToContainerPoint(markerLayer.getLayers()[55].getLatLng());const b=document.getElementById('map').getBoundingClientRect();return [b.left+p.x,b.top+p.y]})()")
+  xy=page.evaluate("""() => {
+    function assert(cond,msg){if(!cond)throw Error(msg);}
+    const target=toLL(S.P[55][1],S.P[55][2]);
+    map.setView(target,5,{animate:false});
+    assert(map.getZoom()===5,'expected zoom 5 before click transition');
+    const at5=markerLayer.getLayers();
+    assert(at5.length===100,'expected 100 markers at zoom 5');
+    const markerAt5=at5[55];
+    assert(markerAt5&&markerAt5.getLatLng().equals(target),'expected fixture marker 55 at zoom 5');
+    map.setZoom(6,{animate:false});
+    assert(map.getZoom()===6,'expected zoom 6 before click');
+    const at6=markerLayer.getLayers();
+    assert(at6.length===100,'expected 100 markers at zoom 6');
+    assert(at6[55]===markerAt5&&at6.every((x,i)=>x===at5[i]),'marker 55 not retained across zoom 5->6');
+    assert(at6[55]._point,'missing projected point at zoom 6');
+    const expectedPoint=map.latLngToLayerPoint(at6[55].getLatLng());
+    assert(at6[55]._point.x===expectedPoint.x&&at6[55]._point.y===expectedPoint.y,'projected point mismatch at zoom 6');
+    assert(S.selected!==55,'marker 55 already selected before click');
+    const p=map.layerPointToContainerPoint(at6[55]._point);
+    const b=document.getElementById('map').getBoundingClientRect();
+    return [b.left+p.x,b.top+p.y];
+  }""")
   page.mouse.click(*xy);assert page.evaluate('S.selected')==55;assert page.locator('#panel-body h2').inner_text()=='Fixture Other'
   page.locator('#closepanel').click()
   page.locator('#q').fill('FixtureCrate');page.locator('#sugg li[data-n="FixtureCrate"]').click();page.wait_for_function('map.getZoom()===5 && markerLayer.getLayers().length===3');page.wait_for_timeout(700)
@@ -65,9 +85,48 @@ with sync_playwright() as pw:
   page.locator('#clearsearch').click();assert page.evaluate('markerLayer.getLayers().length')==0
   page.evaluate('() => {map.setZoom(5,{animate:false});}');assert page.evaluate('markerLayer.getLayers().length')==100
   page.locator('#lbuild').uncheck();assert page.evaluate('markerLayer.getLayers().length')==0;page.evaluate('() => {map.setZoom(6,{animate:false});}');assert page.evaluate('markerLayer.getLayers().length')==0;page.locator('#lbuild').check();assert page.evaluate('markerLayer.getLayers().length')==100
-  # Actual search/clear listeners run synchronously while flyTo is pending; verify final idle mode.
-  page.locator('#q').fill('FixtureCrate');page.evaluate("document.querySelector('#sugg li[data-n=FixtureCrate]').click(); document.getElementById('clearsearch').click();");page.wait_for_timeout(900);assert page.evaluate('S.search===null && markerLayer.getLayers().length===(map.getZoom()>=5?100:0)')
+  # Actual search/clear listeners run synchronously while flyTo is pending from zoom 4 -> 5; verify real zoomend settles idle zoom 5 with 100 markers.
+  page.evaluate("() => {map.stop(); map.setZoom(4,{animate:false});}")
+  assert page.evaluate('map.getZoom()===4 && S.search===null && markerLayer.getLayers().length===0')
+  page.locator('#q').fill('FixtureCrate')
+  flight_start=page.evaluate("""() => {
+    const item=document.querySelector('#sugg li[data-n="FixtureCrate"]');
+    if(!item) throw Error('missing FixtureCrate suggestion');
+    const state={zoomends:0,atZoomEndZoom:null,atZoomEndCount:null};
+    state.handler=()=>{state.zoomends+=1;state.atZoomEndZoom=map.getZoom();state.atZoomEndCount=markerLayer.getLayers().length;};
+    map.on('zoomend',state.handler);
+    window.__clearFlight=state;
+    item.click();
+    const duringSearchCount=markerLayer.getLayers().length;
+    const duringSearchZoomends=state.zoomends;
+    document.getElementById('clearsearch').click();
+    return {
+      duringSearchCount,
+      duringSearchZoomends,
+      afterClearSearch:S.search,
+      afterClearCount:markerLayer.getLayers().length,
+      afterClearZoom:map.getZoom(),
+      afterClearZoomends:state.zoomends
+    };
+  }""")
+  assert flight_start['duringSearchCount']==3 and flight_start['duringSearchZoomends']==0,flight_start
+  assert flight_start['afterClearSearch'] is None and flight_start['afterClearCount']==0 and flight_start['afterClearZoomends']==0 and flight_start['afterClearZoom']<5,flight_start
+  page.wait_for_function("window.__clearFlight && window.__clearFlight.zoomends>0 && map.getZoom()===5 && markerLayer.getLayers().length===100 && S.search===null",timeout=5000)
+  flight_end=page.evaluate("""() => {
+    const state=window.__clearFlight;
+    map.off('zoomend',state.handler);
+    delete window.__clearFlight;
+    return {
+      zoomends:state.zoomends,
+      atZoomEndZoom:state.atZoomEndZoom,
+      atZoomEndCount:state.atZoomEndCount,
+      zoom:map.getZoom(),
+      count:markerLayer.getLayers().length,
+      search:S.search
+    };
+  }""")
+  assert flight_end=={'zoomends':1,'atZoomEndZoom':5,'atZoomEndCount':100,'zoom':5,'count':100,'search':None},flight_end
   # Explicit data rebuild installs new instances even when semantic visibility mode does not change.
-  page.evaluate('() => {map.setZoom(5,{animate:false});}');assert page.evaluate("""() => {const previous=markerLayer.getLayers();S.P[0]=[0,S.P[0][1]+10,S.P[0][2],1,0];rebuildMarkers();const updated=markerLayer.getLayers();map.setZoom(6,{animate:false});return updated.length===100&&updated[0]!==previous[0]&&updated[0].getLatLng().equals(toLL(S.P[0][1],S.P[0][2]))&&markerLayer.getLayers().every((x,i)=>x===updated[i]);}""")
+  page.evaluate('() => {map.setZoom(5,{animate:false});}');assert page.evaluate("""() => {const previous=markerLayer.getLayers();S.P[0]=[0,S.P[0][1]+10,S.P[0][2],1,0];rebuildMarkers();const updated=markerLayer.getLayers();map.setZoom(6,{animate:false});const after=markerLayer.getLayers();return previous.length===100&&updated.length===100&&after.length===100&&updated[0]!==previous[0]&&updated[0].getLatLng().equals(toLL(S.P[0][1],S.P[0][2]))&&after.every((x,i)=>x===updated[i]);}""")
   print(json.dumps({**result,'searchSame':search,'actualClick':True,'controls':True,'delayedLoad':True,'clearDuringFlight':True,'explicitData':True}));assert not errors,errors
  finally:browser.close()
