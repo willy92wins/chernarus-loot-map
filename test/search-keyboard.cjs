@@ -31,7 +31,7 @@ function el(id) {
         return selector === 'li[data-n]' ? children.find(x => x.dataset.n) || null : children[0] || null;
       },
       querySelectorAll(selector) { return id === 'sugg' && selector === 'li[data-n]' ? children.filter(x => x.dataset.n) : []; },
-      contains: child => children.includes(child),
+      contains: child => child === element || children.includes(child),
       appendChild() {}, addEventListener:(e,fn) => events.set(e,fn),
     };
     nodes.set(id,element);
@@ -143,3 +143,16 @@ input('crate');active=suggestions.querySelectorAll('li[data-n]')[0];suggestions.
 input('crateb');const fresh=suggestions.querySelectorAll('li[data-n]')[0];documentEvents.get('pointerup')({target:{closest:()=>fresh}});
 assert.equal(q.value,'crateb');assert.equal(q.getAttribute('aria-expanded'),'true');assert.equal(calls.length,beforeDrag);
 console.log('cross-option drag, external focus, touch scroll and changed-query pointer state: ok');
+
+// Focus can enter a native focusable overflowing list, then leave it.
+input('crate');key('ArrowDown');assertActive(0);
+q.events.get('focusout')({target:q,relatedTarget:suggestions});
+assert.equal(q.getAttribute('aria-expanded'),'true');
+assert.equal(typeof suggestions.events.get('focusout'),'function');
+suggestions.events.get('focusout')({target:suggestions,relatedTarget:q});
+assert.equal(q.getAttribute('aria-expanded'),'true');assertActive(0);
+q.events.get('focusout')({target:q,relatedTarget:suggestions});
+suggestions.events.get('focusout')({target:suggestions,relatedTarget:el('ltiers')});
+assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.getAttribute('aria-activedescendant'),null);
+assert.equal(q.value,'crate');assert.equal(calls.length,beforeDrag);
+console.log('focus inside and departure from the scrollable suggestion list: ok');

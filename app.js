@@ -120,6 +120,7 @@ function buildUi() {
   $('q').addEventListener('input', onQuery);
   $('q').addEventListener('focus', sugOnFocus);
   $('q').addEventListener('focusout', sugOnFocusOut);
+  $('sugg').addEventListener('focusout', sugOnFocusOut);
   $('sugg').addEventListener('pointerdown', sugOnPointerDown);
   $('sugg').addEventListener('mousedown', sugOnPointerDown);
   document.addEventListener('pointerdown', sugOnDocPointerDown, true);
@@ -349,8 +350,10 @@ function sugOnDocPointerDown(e) {
 }
 
 function sugOnFocusOut(e) {
+  const q = $('q');
   const ul = $('sugg');
-  if (e.relatedTarget && ul.contains(e.relatedTarget)) return;
+  const to = e.relatedTarget;
+  if (to && (q.contains(to) || ul.contains(to))) return;
   sugDismissPopup();
 }
 
