@@ -218,7 +218,11 @@ function containerItems(pi, c) {
 function onQuery() {
   const q = $('q').value.trim().toLowerCase();
   const ul = $('sugg');
-  if (!q) { ul.classList.add('hidden'); ul.innerHTML = ''; return; }
+  if (!q) {
+    if (S.search) clearSearch();
+    else { ul.classList.add('hidden'); ul.innerHTML = ''; }
+    return;
+  }
   const seen = new Set();
   const hits = [];
   const alias = Object.prototype.hasOwnProperty.call(ALIASES, q) && typeof ALIASES[q] === 'string' ? ALIASES[q].toLowerCase() : '';

@@ -49,3 +49,18 @@ calls.length=0;input('crate');key('Enter');assert.deepEqual(calls,['Crate'],'a n
 input('unknown');key('Enter');assert.deepEqual(calls,['Crate'],'no-results row is not selectable');
 assert.deepEqual({afterClear,afterDismiss},{afterClear:{calls:['Crate'],query:'',selected:null},afterDismiss:{calls:[],selected:null}},'cleared or dismissed suggestions must not be reactivated');
 console.log('keyboard select, clear and dismiss: ok');
+
+// Emptying the search field after selecting a result must clear active state.
+let rebuilds=0, closes=0;
+context.rebuild = () => rebuilds++;
+context.close = () => closes++;
+vm.runInContext("clearSearch(); rebuildMarkers=()=>rebuild(); closePanel=()=>close(); runSearch=it=>{S.search=it; S.matches=new Map([[0,[]]]); S.selected=0;record(it.n);};",context);
+input('crate');key('Enter');
+input('cr');assert.equal(vm.runInContext('S.search?.n',context),'Crate','nonempty draft does not clear active search');
+input('');
+const emptyActive={search:vm.runInContext('S.search?.n ?? null',context),matches:vm.runInContext('S.matches?.size ?? null',context),selected:vm.runInContext('S.selected',context),rebuilds,closes,hidden:suggestions.classes.has('hidden'),suggestions:suggestions.innerHTML};
+// A blank input with no active result should not reset filters or close an unrelated panel.
+vm.runInContext('clearSearch()',context);rebuilds=0;closes=0;input('');
+assert.deepEqual({rebuilds,closes},{rebuilds:0,closes:0},'inactive empty input is a no-op');
+assert.deepEqual(emptyActive,{search:null,matches:null,selected:-1,rebuilds:1,closes:1,hidden:true,suggestions:''},'empty active search resets results and redraws unfiltered');
+console.log('empty active search resets state: ok');
