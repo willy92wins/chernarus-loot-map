@@ -352,6 +352,8 @@ function sugOnPointerEnd(e) {
   if (ul.classList.contains('hidden')) return;
   const up = sugTargetOption(e);
   if (sugFocusIsInternal() && down && up === down) return;
+  const active = document.activeElement;
+  if (active && ul.contains(active)) $('q').focus();
   sugDismissPopup();
 }
 

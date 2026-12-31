@@ -181,6 +181,7 @@ const other=suggestions.querySelectorAll('li[data-n]')[1];
 suggestions.events.get('pointerdown')({...downEvent,target:{closest:()=>picked}});
 documentEvents.get('pointerup')({target:{closest:()=>other}});
 assert.equal(q.getAttribute('aria-expanded'),'false');
+assert.equal(context.document.activeElement,q);assert.equal(q.value,'crate');
 console.log('focused suggestion list: selection, scroll cancellation, and cross-option drag: ok');
 
 // Selection and Escape from a focused overflow region return focus to input
