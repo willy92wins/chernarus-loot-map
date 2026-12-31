@@ -6,7 +6,7 @@ function makeEl(id){
  if(!state.has(id))state.set(id,{innerHTML:'',classList:{add(){},remove(){}},style:{},value:'',appendChild(){},addEventListener(){},querySelector(){return makeEl(id+'-child')},querySelectorAll(){return[]}});
  return state.get(id);
 }
-const document={documentElement:{style:{}},getElementById:makeEl,createElement:()=>makeEl('temp'),body:makeEl('body')};
+const document={addEventListener(){},documentElement:{style:{}},getElementById:makeEl,createElement:()=>makeEl('temp'),body:makeEl('body')};
 const context=vm.createContext({console,document,navigator:{userAgent:'node-vm',platform:'Win32'},screen:{},devicePixelRatio:1,setTimeout,clearTimeout,fetch:()=>new Promise(()=>{})});
 context.window=context;context.self=context;
 vm.runInContext(fs.readFileSync((process.argv[3]||path.resolve(__dirname,'..','vendor','leaflet.js')),'utf8'),context,{filename:'leaflet-pinned.js'});
