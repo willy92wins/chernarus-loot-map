@@ -383,6 +383,41 @@ function sugOnFocus() {
   onQuery();
 }
 
+let sugAutoCache = null;
+
+function sugAutoRows() {
+  if (sugAutoCache && sugAutoCache.items === S.items) return sugAutoCache;
+  const rows = [];
+  const seen = new Set();
+  const items = S.items;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it.x === 16) continue;
+    if (it.nom <= 0 || it.x & 1) continue;
+    const nm = it.n.toLowerCase();
+    if (seen.has(nm)) continue;
+    seen.add(nm);
+    rows.push({ it, nm, pos: i });
+  }
+  sugAutoCache = { items, rows, results: new Map() };
+  return sugAutoCache;
+}
+
+function sugAutoCmp(a, b) {
+  return a.it.n.localeCompare(b.it.n) || a.pos - b.pos;
+}
+
+function sugAutoInsert(bucket, row) {
+  let lo = 0, hi = bucket.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (sugAutoCmp(row, bucket[mid]) < 0) hi = mid;
+    else lo = mid + 1;
+  }
+  bucket.splice(lo, 0, row);
+  if (bucket.length > 14) bucket.pop();
+}
+
 function onQuery() {
   const input = $('q');
   const q = input.value.trim().toLowerCase();
@@ -399,30 +434,37 @@ function onQuery() {
     else { ul.classList.add('hidden'); ul.innerHTML = ''; }
     return;
   }
-  const seen = new Set();
-  const hits = [];
   const alias = Object.prototype.hasOwnProperty.call(ALIASES, q) && typeof ALIASES[q] === 'string' ? ALIASES[q].toLowerCase() : '';
-  for (const it of S.items) {
-    if (it.x === 16) continue;               // sin usage: ubicación sin confirmar
-    if (it.nom <= 0 || it.x & 1) continue;   // sin nominal: fuera del índice ordinario
-    const nm = it.n.toLowerCase();
-    let score = 0;
-    if (nm === q || (alias && nm === alias)) score = 1;
-    else if (nm.startsWith(q)) score = 2;
-    else if (nm.includes(q)) score = 3;
-    if (!score) continue;
-    if (seen.has(nm)) continue;
-    seen.add(nm); hits.push([score, it]);
+  const cache = sugAutoRows();
+  const cached = cache.results.get(q);
+  let topItems;
+  if (cached && cached.alias === alias) {
+    topItems = cached.items;
+  } else {
+    const b1 = [], b2 = [], b3 = [];
+    for (const row of cache.rows) {
+      const nm = row.nm;
+      let score = 0;
+      if (nm === q || (alias && nm === alias)) score = 1;
+      else if (nm.startsWith(q)) score = 2;
+      else if (nm.includes(q)) score = 3;
+      if (!score) continue;
+      const bucket = score === 1 ? b1 : score === 2 ? b2 : b3;
+      if (bucket.length === 14 && sugAutoCmp(row, bucket[13]) >= 0) continue;
+      sugAutoInsert(bucket, row);
+    }
+    const top = b1.concat(b2, b3).slice(0, 14);
+    topItems = top.map((row) => row.it);
+    if (cache.results.size >= 256) cache.results.clear();
+    cache.results.set(q, { alias, items: topItems });
   }
-  hits.sort((a, b) => a[0] - b[0] || a[1].n.localeCompare(b[1].n));
-  const top = hits.slice(0, 14);
-  if (!top.length) {
+  if (!topItems.length) {
     ul.innerHTML = '';
     ul.classList.add('hidden');
     if (status) status.textContent = 'Sin resultados';
     return;
   }
-  ul.innerHTML = top.map(([, it], i) =>
+  ul.innerHTML = topItems.map((it, i) =>
     `<li id="sugg-opt-${i}" role="option" aria-selected="false" data-n="${esc(it.n)}"><span>${esc(it.n)}</span><small>${esc(S.meta.cats[it.c] || '')}</small></li>`).join('');
   ul.classList.remove('hidden');
   input.setAttribute('aria-expanded', 'true');
