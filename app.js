@@ -118,7 +118,12 @@ function buildUi() {
   });
   map.on('click', (e) => {
     const lng = e.latlng.lng, lat = e.latlng.lat;
-    showZone((lng * WORLD) / C, ((1 - lat) * WORLD) / C);
+    const x = (lng * WORLD) / (UNIT * C);
+    const z = ((UNIT - lat) * WORLD) / (UNIT * C);
+    const eps = 1e-9;
+    if (!Number.isFinite(x) || !Number.isFinite(z) ||
+        x < -eps || x > WORLD + eps || z < -eps || z > WORLD + eps) return;
+    showZone(Math.min(WORLD, Math.max(0, x)), Math.min(WORLD, Math.max(0, z)));
   });
   map.on('zoomend', rebuildMarkers);
 }
@@ -346,6 +351,7 @@ function fmt(v) { return Math.round(v * 100) / 100; }
 // ---------- zona ----------
 function showZone(x, z) {
   if (!S.grid) return;
+  if (!Number.isFinite(x) || !Number.isFinite(z) || x < 0 || x > WORLD || z < 0 || z > WORLD) return;
   const col = Math.min(1023, Math.floor(x * 1024 / WORLD));
   const row = Math.min(1023, Math.floor(z * 1024 / WORLD));
   if (col < 0 || row < 0 || col > 1023 || row > 1023) return;
