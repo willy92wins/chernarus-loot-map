@@ -550,7 +550,6 @@ function openBuilding(pi) {
   const hitConts = S.search ? (S.matches.get(pi) || []) : null;
   let contHtml = '';
   for (const c of g.c) {
-    const items = containerItems(pi, c);
     const ok = hitConts ? hitConts.includes(c) : null;
     const cats = c.c.map((i) => S.meta.cats[i]).join(', ');
     const tgs = c.t.map((i) => S.meta.tags[i]).join(', ');
@@ -558,6 +557,7 @@ function openBuilding(pi) {
     if (S.search && ok === false) {
       body = `<div class="why">No admite <b>${esc(S.search.n)}</b>: ${esc(whyNot(c, p, g))}</div>`;
     } else {
+      const items = containerItems(pi, c);
       const byCat = new Map();
       for (const it of items) {
         const k = S.meta.cats[it.c] || '—';
