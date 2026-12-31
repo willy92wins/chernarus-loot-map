@@ -135,3 +135,22 @@ for (const [label, latlng] of invalidClicks) {
 }
 
 console.log('zone-click regression: ok');
+
+S.grid.fill(0);
+for (let index=0;index<1024;index++){
+ S.grid[512*1024+index]=(index%2)+1;
+ S.grid[index*1024+256]=(index%2)+1;
+}
+const expectedTier=index=>new RegExp('>Tier'+((index%2)+1)+'<');
+let ties={x:0,z:0};
+for(let index=1;index<1024;index++){
+ const boundary=15*index;
+ assert.match(clickWorld(boundary-1e-8,7687),expectedTier(index-1));
+ assert.match(clickWorld(boundary+1e-8,7687),expectedTier(index));
+ assert.match(clickWorld(3847,boundary-1e-8),expectedTier(index-1));
+ assert.match(clickWorld(3847,boundary+1e-8),expectedTier(index));
+ if(!expectedTier(index).test(clickWorld(boundary,7687)))ties.x++;
+ if(!expectedTier(index).test(clickWorld(3847,boundary)))ties.z++;
+}
+console.log('4092 boundary flanks mapped correctly; 2046 exact ties failures',JSON.stringify(ties));
+assert.deepEqual(ties,{x:0,z:0});
