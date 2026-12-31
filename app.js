@@ -390,7 +390,9 @@ function sugAutoResults(q, alias) {
     sugAutoCache = { items: S.items, results: new Map() };
   }
   const cache = sugAutoCache;
-  const cached = cache.results.get(q);
+  // Bound retained key text too; unusually long queries still use the same search.
+  const cacheable = q.length <= 1024;
+  const cached = cacheable ? cache.results.get(q) : undefined;
   if (cached && cached.alias === alias) return cached.items;
   const seen = new Set();
   const hits = [];
@@ -408,8 +410,10 @@ function sugAutoResults(q, alias) {
   }
   hits.sort((a, b) => a[0] - b[0] || a[1].n.localeCompare(b[1].n));
   const topItems = hits.slice(0, 14).map(([, it]) => it);
-  if (cache.results.size >= 256) cache.results.clear();
-  cache.results.set(q, { alias, items: topItems });
+  if (cacheable) {
+    if (cache.results.size >= 256) cache.results.clear();
+    cache.results.set(q, { alias, items: topItems });
+  }
   return topItems;
 }
 

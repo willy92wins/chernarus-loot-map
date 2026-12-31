@@ -94,6 +94,10 @@ with sync_playwright() as pw:
             if (typeof sugAutoCache !== 'undefined' && sugAutoCache.results.size > 256) throw Error('unbounded cache');
           }
           for(const q of queries) check(q);
+          for (let i=0;i<4;i++) {
+            const long='a'.repeat(4096+i);check(long);
+            if (typeof sugAutoCache !== 'undefined' && sugAutoCache.results.has(long)) throw Error('oversize query retained');
+          }
           return {lowerCalls,compareCalls};
         }""")
         assert not errors, errors
