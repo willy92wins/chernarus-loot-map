@@ -211,13 +211,13 @@ function onQuery() {
   if (!q) { ul.classList.add('hidden'); ul.innerHTML = ''; return; }
   const seen = new Set();
   const hits = [];
-  const alias = ALIASES[q];
+  const alias = Object.prototype.hasOwnProperty.call(ALIASES, q) && typeof ALIASES[q] === 'string' ? ALIASES[q].toLowerCase() : '';
   for (const it of S.items) {
     if (it.x === 16) continue;               // sin usage: ubicación sin confirmar
     if (it.nom <= 0 || it.x & 1) continue;   // sin nominal: fuera del índice ordinario
     const nm = it.n.toLowerCase();
     let score = 0;
-    if (nm === q || (alias && nm === alias.toLowerCase())) score = 1;
+    if (nm === q || (alias && nm === alias)) score = 1;
     else if (nm.startsWith(q)) score = 2;
     else if (nm.includes(q)) score = 3;
     if (!score) continue;
