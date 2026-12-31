@@ -261,6 +261,7 @@ function containerItems(pi, c) {
 let sugActiveIndex = -1;
 let sugCommitted = false;
 let sugPointerSelecting = false;
+let sugPointerDownOption = null;
 
 function sugOptionNodes() {
   return Array.from($('sugg').querySelectorAll('li[data-n]'));
@@ -302,6 +303,7 @@ function sugDismissPopup() {
   q.setAttribute('aria-expanded', 'false');
   if (status) status.textContent = '';
   sugPointerSelecting = false;
+  sugPointerDownOption = null;
 }
 
 function sugTargetOption(e) {
@@ -312,25 +314,29 @@ function sugTargetOption(e) {
 function sugOnPointerDown(e) {
   if (e.type === 'pointerdown' && e.pointerType === 'mouse' && e.button !== 0) return;
   if (e.type === 'mousedown' && e.button !== 0) return;
-  if (!sugTargetOption(e)) return;
+  const opt = sugTargetOption(e);
+  if (!opt) return;
   sugPointerSelecting = true;
+  sugPointerDownOption = opt;
   e.preventDefault();
 }
 
 function sugOnPointerEnd(e) {
   if (!sugPointerSelecting) return;
+  const down = sugPointerDownOption;
   sugPointerSelecting = false;
+  sugPointerDownOption = null;
   const q = $('q');
   const ul = $('sugg');
-  if (ul.classList.contains('hidden') || document.activeElement === q) return;
-  if (sugTargetOption(e)) return;
+  if (ul.classList.contains('hidden')) return;
+  const up = sugTargetOption(e);
+  if (document.activeElement === q && down && up === down) return;
   sugDismissPopup();
 }
 
 function sugOnPointerCancel() {
   if (!sugPointerSelecting) return;
-  sugPointerSelecting = false;
-  if (document.activeElement !== $('q')) sugDismissPopup();
+  sugDismissPopup();
 }
 
 function sugOnDocPointerDown(e) {
@@ -341,8 +347,8 @@ function sugOnDocPointerDown(e) {
 }
 
 function sugOnFocusOut(e) {
-  if (sugPointerSelecting) return;
-  if (e.relatedTarget && $('sugg').contains(e.relatedTarget)) return;
+  const ul = $('sugg');
+  if (e.relatedTarget && ul.contains(e.relatedTarget)) return;
   sugDismissPopup();
 }
 
@@ -426,6 +432,7 @@ function clearSearch() {
   S.search = null; S.matches = null; S.selected = -1;
   sugCommitted = false;
   sugPointerSelecting = false;
+  sugPointerDownOption = null;
   resetSugActive();
   $('q').value = '';
   $('q').setAttribute('aria-expanded', 'false');

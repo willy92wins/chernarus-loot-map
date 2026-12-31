@@ -31,6 +31,7 @@ function el(id) {
         return selector === 'li[data-n]' ? children.find(x => x.dataset.n) || null : children[0] || null;
       },
       querySelectorAll(selector) { return id === 'sugg' && selector === 'li[data-n]' ? children.filter(x => x.dataset.n) : []; },
+      contains: child => children.includes(child),
       appendChild() {}, addEventListener:(e,fn) => events.set(e,fn),
     };
     nodes.set(id,element);
@@ -122,3 +123,18 @@ input('unknown');assert.equal(el('sugg-status').textContent,'Sin resultados');ke
 input('crate');documentEvents.get('pointerdown')({target:{closest:()=>null}});assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.value,'crate');
 input('crate');const opt=suggestions.querySelectorAll('li[data-n]')[1];const count=calls.length;opt.click();assert.equal(calls.length,count+1);q.events.get('focusout')({target:q,relatedTarget:null});q.events.get('focus')({target:q});assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.value,'CrateBlue');
 console.log('focus departure, refocus and committed selection: ok');
+
+// Dragging from an option and losing focus must not leave the popup open.
+input('crate');key('ArrowDown');const from=suggestions.querySelectorAll('li[data-n]')[0], to=suggestions.querySelectorAll('li[data-n]')[1];
+const downEvent={type:'pointerdown',pointerType:'mouse',button:0,target:{closest:()=>from},preventDefault(){}};
+vm.runInContext("document.activeElement=document.getElementById('q')",context);
+suggestions.events.get('pointerdown')(downEvent);
+vm.runInContext("document.activeElement=document.getElementById('ltiers')",context);
+const beforeDrag=calls.length;q.events.get('focusout')({target:q,relatedTarget:el('ltiers')});
+documentEvents.get('pointerup')({target:{closest:()=>to}});
+assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.getAttribute('aria-activedescendant'),null);assert.equal(calls.length,beforeDrag);
+// Pointer cancellation must clear pending state even while focus stays on the combobox.
+input('crate');vm.runInContext("document.activeElement=document.getElementById('q')",context);
+suggestions.events.get('pointerdown')(downEvent);documentEvents.get('pointercancel')({target:{closest:()=>null}});
+assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(calls.length,beforeDrag);
+console.log('cross-option drag, focus loss and pointer cancellation: ok');
