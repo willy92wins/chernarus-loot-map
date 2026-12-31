@@ -64,7 +64,8 @@ function query(q){el('q').value=q;vm.runInContext('onQuery()',context);return el
 function names(html){return Array.from(html.matchAll(/data-n="([^"]+)"/g),x=>x[1])}
 for (const q of ['constructor','__proto__','unlisted ordinary text']){
  assert.deepEqual(names(query('crate')),['Crate','CrateLarge','WoodCrate']);
- assert.equal(query(q),'<li role="presentation"><span>Sin resultados</span></li>',q);
+ assert.equal(query(q),'',q);
+ assert.equal(el('sugg-status').textContent,'Sin resultados');
 }
 assert.deepEqual(names(query('  CrAtE  ')),['Crate','CrateLarge','WoodCrate']);
 assert.deepEqual(names(query('blood')),['BloodBagEmpty','BloodA','ABlood']);

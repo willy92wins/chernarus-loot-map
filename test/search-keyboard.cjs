@@ -44,7 +44,7 @@ const calls=[];context.record = name => calls.push(name);
 vm.runInContext("S.meta={usages:[],values:[],cats:['General'],game:'test',ce_date:'test',ce_commit:'abc',tiles:'test',stats:{placements:0,items:1}}; S.items=[{n:'Crate',nom:1,x:0,c:0}]; S.grid=new Uint8Array(1024*1024); rebuildMarkers=()=>{}; hideMsg=()=>{}; closePanel=()=>{}; runSearch=it=>{S.search=it;record(it.n);}; buildUi();",context);
 const q=el('q'),suggestions=el('sugg');
 function input(text){q.value=text;q.events.get('input')({target:q});}
-function key(k){q.events.get('keydown')({key:k,target:q,preventDefault(){}});}
+function key(k,extra={}){let prevented=false;q.events.get('keydown')({key:k,target:q,...extra,preventDefault(){prevented=true;}});return prevented;}
 input('crate');assert.equal(suggestions.classes.has('hidden'),false);key('Enter');assert.deepEqual(calls,['Crate']);assert.equal(suggestions.classes.has('hidden'),true);
 vm.runInContext('clearSearch()',context);assert.equal(q.value,'');assert.equal(vm.runInContext('S.search',context),null);key('Enter');
 const afterClear={calls:[...calls],query:q.value,selected:vm.runInContext('S.search?.n ?? null',context)};
@@ -96,3 +96,17 @@ input('unknown');key('ArrowDown');key('ArrowUp');assert.equal(q.getAttribute('ar
 assert.equal(suggestions.querySelectorAll('li[data-n]').length,0);
 vm.runInContext('clearSearch()',context);assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.getAttribute('aria-activedescendant'),null);
 console.log('keyboard options, ARIA, reset and mouse selection: ok');
+
+input('crate');const beforeIME=calls.length;assert.equal(key('ArrowDown',{isComposing:true}),false);
+assert.equal(q.getAttribute('aria-activedescendant'),null);
+assert.equal(key('Enter',{isComposing:true}),false);assert.equal(calls.length,beforeIME);
+assert.equal(key('ArrowDown',{keyCode:229}),false);assert.equal(q.getAttribute('aria-activedescendant'),null);
+key('ArrowDown');key('ArrowDown');assertActive(1);
+assert.equal(key('ArrowLeft'),false);assert.equal(q.getAttribute('aria-activedescendant'),null);
+key('ArrowDown');assertActive(0);assert.equal(key('ArrowRight'),false);assert.equal(q.getAttribute('aria-activedescendant'),null);
+assert.equal(key('Escape'),true);assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.value,'crate');
+input('unknown');assert.equal(q.getAttribute('aria-expanded'),'false');
+assert.equal(suggestions.classes.has('hidden'),true);assert.equal(el('sugg-status').textContent,'Sin resultados');
+assert.equal(key('Escape'),true);assert.equal(el('sugg-status').textContent,'');
+input('crate');assert.equal(el('sugg-status').textContent,'');
+console.log('composition, caret and live empty-state semantics: ok');

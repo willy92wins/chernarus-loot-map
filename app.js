@@ -119,6 +119,7 @@ function buildUi() {
   $('closepanel').addEventListener('click', closePanel);
   $('q').addEventListener('input', onQuery);
   $('q').addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     const q = $('q');
     const ul = $('sugg');
     const open = !ul.classList.contains('hidden');
@@ -134,6 +135,10 @@ function buildUi() {
       }
       return;
     }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      resetSugActive();
+      return;
+    }
     if (e.key === 'Enter') {
       const query = q.value.trim();
       if (!query || !open) return;
@@ -145,10 +150,14 @@ function buildUi() {
       return;
     }
     if (e.key === 'Escape') {
+      const status = $('sugg-status');
+      const statusShown = !!(status && status.textContent);
+      if (open || statusShown) e.preventDefault();
       resetSugActive();
       ul.classList.add('hidden');
       ul.innerHTML = '';
       q.setAttribute('aria-expanded', 'false');
+      if (status) status.textContent = '';
     }
   });
   map.on('click', (e) => {
@@ -276,8 +285,10 @@ function onQuery() {
   const input = $('q');
   const q = input.value.trim().toLowerCase();
   const ul = $('sugg');
+  const status = $('sugg-status');
   resetSugActive();
   input.setAttribute('aria-expanded', 'false');
+  if (status) status.textContent = '';
   if (!q) {
     if (S.search) clearSearch();
     else { ul.classList.add('hidden'); ul.innerHTML = ''; }
@@ -299,9 +310,15 @@ function onQuery() {
     seen.add(nm); hits.push([score, it]);
   }
   hits.sort((a, b) => a[0] - b[0] || a[1].n.localeCompare(b[1].n));
-  ul.innerHTML = hits.slice(0, 14).map(([, it], i) =>
-    `<li id="sugg-opt-${i}" role="option" aria-selected="false" data-n="${esc(it.n)}"><span>${esc(it.n)}</span><small>${esc(S.meta.cats[it.c] || '')}</small></li>`).join('')
-    || '<li role="presentation"><span>Sin resultados</span></li>';
+  const top = hits.slice(0, 14);
+  if (!top.length) {
+    ul.innerHTML = '';
+    ul.classList.add('hidden');
+    if (status) status.textContent = 'Sin resultados';
+    return;
+  }
+  ul.innerHTML = top.map(([, it], i) =>
+    `<li id="sugg-opt-${i}" role="option" aria-selected="false" data-n="${esc(it.n)}"><span>${esc(it.n)}</span><small>${esc(S.meta.cats[it.c] || '')}</small></li>`).join('');
   ul.classList.remove('hidden');
   input.setAttribute('aria-expanded', 'true');
   for (const li of ul.querySelectorAll('li[data-n]')) {
@@ -310,6 +327,7 @@ function onQuery() {
       resetSugActive();
       ul.classList.add('hidden');
       input.setAttribute('aria-expanded', 'false');
+      if (status) status.textContent = '';
       input.value = it.n;
       runSearch(it);
     });
@@ -340,6 +358,8 @@ function clearSearch() {
   $('q').setAttribute('aria-expanded', 'false');
   $('sugg').classList.add('hidden');
   $('sugg').innerHTML = '';
+  const status = $('sugg-status');
+  if (status) status.textContent = '';
   hideMsg();
   rebuildMarkers();
   closePanel();
