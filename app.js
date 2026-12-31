@@ -336,7 +336,9 @@ function sugOnPointerEnd(e) {
 
 function sugOnPointerCancel() {
   if (!sugPointerSelecting) return;
-  sugDismissPopup();
+  sugPointerSelecting = false;
+  sugPointerDownOption = null;
+  if (document.activeElement !== $('q')) sugDismissPopup();
 }
 
 function sugOnDocPointerDown(e) {
@@ -365,6 +367,8 @@ function onQuery() {
   const ul = $('sugg');
   const status = $('sugg-status');
   sugCommitted = false;
+  sugPointerSelecting = false;
+  sugPointerDownOption = null;
   resetSugActive();
   input.setAttribute('aria-expanded', 'false');
   if (status) status.textContent = '';

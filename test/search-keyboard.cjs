@@ -133,8 +133,13 @@ vm.runInContext("document.activeElement=document.getElementById('ltiers')",conte
 const beforeDrag=calls.length;q.events.get('focusout')({target:q,relatedTarget:el('ltiers')});
 documentEvents.get('pointerup')({target:{closest:()=>to}});
 assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(q.getAttribute('aria-activedescendant'),null);assert.equal(calls.length,beforeDrag);
-// Pointer cancellation must clear pending state even while focus stays on the combobox.
+// Native touch scrolling emits pointercancel while retaining combobox focus.
 input('crate');vm.runInContext("document.activeElement=document.getElementById('q')",context);
-suggestions.events.get('pointerdown')(downEvent);documentEvents.get('pointercancel')({target:{closest:()=>null}});
-assert.equal(q.getAttribute('aria-expanded'),'false');assert.equal(calls.length,beforeDrag);
-console.log('cross-option drag, focus loss and pointer cancellation: ok');
+let active=suggestions.querySelectorAll('li[data-n]')[0];
+suggestions.events.get('pointerdown')({...downEvent,pointerType:'touch',target:{closest:()=>active}});documentEvents.get('pointercancel')({target:{closest:()=>null}});
+assert.equal(q.getAttribute('aria-expanded'),'true');assert.equal(calls.length,beforeDrag);
+// Editing while a pointer is held replaces the options and must invalidate stale selection.
+input('crate');active=suggestions.querySelectorAll('li[data-n]')[0];suggestions.events.get('pointerdown')({...downEvent,target:{closest:()=>active}});
+input('crateb');const fresh=suggestions.querySelectorAll('li[data-n]')[0];documentEvents.get('pointerup')({target:{closest:()=>fresh}});
+assert.equal(q.value,'crateb');assert.equal(q.getAttribute('aria-expanded'),'true');assert.equal(calls.length,beforeDrag);
+console.log('cross-option drag, external focus, touch scroll and changed-query pointer state: ok');
