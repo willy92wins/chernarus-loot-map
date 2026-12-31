@@ -202,7 +202,10 @@ function buildUi() {
     }
     showZone(Math.min(WORLD, Math.max(0, x)), zSafe);
   });
-  map.on('zoomend', rebuildMarkers);
+  map.on('zoomend', () => {
+    if (markerVisibilityMode() === renderedMarkerMode) return;
+    rebuildMarkers();
+  });
 }
 
 // ---------- marcadores ----------
@@ -212,9 +215,16 @@ function passesFilters(pi) {
   if (S.usage >= 0 && !((S.groups[p[0]].u | p[4]) & (1 << S.usage))) return false;
   return true;
 }
+let renderedMarkerMode;
+function markerVisibilityMode() {
+  if (S.search) return 'search';
+  if (S.buildings && map.getZoom() >= 5) return 'buildings';
+  return 'hidden';
+}
 function rebuildMarkers() {
   markerLayer.clearLayers();
   const z = map.getZoom();
+  renderedMarkerMode = markerVisibilityMode();
   let shown = 0;
   const add = (i, color) => {
     const p = S.P[i];
